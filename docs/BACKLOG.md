@@ -32,7 +32,7 @@
 | **CR-12** | Email tự động Light / Soft Dark Card, làm giàu ngữ cảnh & đồng bộ Preview `/admin/reminders` (`[RỦI RO CAO]`) | FR-31, WQ-27, A4 | Done |
 | **CR-13** | Bảng Tiến độ công việc cá nhân `/progress` (Master–Detail, 2 card, Modal Bình luận, `member.view`/`member.view_detail`, `[RỦI RO CAO]`) | FR-20–26, FR-42 | Done |
 | **CR-14** | Ràng buộc `startAt`/`dueAt` (`0009`), Nhật ký 12 sự kiện `task.*` (`WQ-27`), gộp `/my-tasks` → `/progress`, tinh giản Preview & dọn mã thừa (`A1`–`A4`, `[RỦI RO CAO]`) | Nâng cấp & Tối ưu hệ thống | Done |
-| **CR-15** | Tường ảnh Login 2 dây (6+6) + Modal Bài Post (`postUrl`, `caption <= 2000`) & Giao diện Chia đôi `/tasks` (Full Task toàn CLB + Lịch Deadline) (`[RỦI RO CAO]`) | Nâng cấp `S01`, `CR-07`, `CR-10` | Done (chờ duyệt merge PR) |
+| **CR-15** | Tường ảnh Login 2 dây (6+6) + Modal Bài Post (`postUrl`, `caption <= 2000`) & Giao diện Chia đôi `/tasks` (Full Task toàn CLB + Lịch Deadline) (`[RỦI RO CAO]`) | Nâng cấp `S01`, `CR-07`, `CR-10` | Done |
 
 ---
 
@@ -1046,7 +1046,7 @@
 
 ---
 
-## Epic CR-15 — Tường ảnh Login 2 dây (`6+6`) + Modal Bài Post & Giao diện Chia đôi `/tasks` (Full Task toàn CLB + Lịch Deadline) (`[RỦI RO CAO]`) *(Done trên nhánh `feat/CR15-login-gallery-and-split-tasks` — chờ duyệt merge PR)*
+## Epic CR-15 — Tường ảnh Login 2 dây (`6+6`) + Modal Bài Post & Giao diện Chia đôi `/tasks` (Full Task toàn CLB + Lịch Deadline) (`[RỦI RO CAO]`) *(Done — đã duyệt & merge vào `main`)*
 
 ### CR-15-01
 - **ID:** `CR-15-01`
@@ -1064,7 +1064,7 @@
 - **Kiểm thử bắt buộc:** Unit test Zod `src/lib/media.ts` (chấp nhận `http`/`https`/`null`/chuỗi rỗng chuẩn hóa `null`, chặn `javascript:`/`data:`/`> 2048`, caption `<= 2000` vs `2001`), unit test `BrandingService`, integration test PostgreSQL trên `beam_test` (tạo/sửa/lấy `postUrl` + `caption` dài + constraint DB + `audit_logs`), `openapi:check`, `db:restore:verify -- --test`.
 - **Ngoài phạm vi:** Sửa code UI frontend (`CR-15-02`), chạm CSDL production (`AGENTS.md §0 #4`).
 - **Mức rủi ro:** Cao (`[RỦI RO CAO]`)
-- **Trạng thái:** `Done (chờ duyệt merge PR — migration 0010, Zod/Branding service, OpenAPI & schema.d.ts đồng bộ, passed db:migrate, db:restore:verify & backend tests)`
+- **Trạng thái:** `Done (đã duyệt & merge main — migration 0010, Zod/Branding service, OpenAPI & schema.d.ts đồng bộ, passed db:migrate, db:restore:verify & backend tests)`
 
 ### CR-15-02
 - **ID:** `CR-15-02`
@@ -1082,7 +1082,7 @@
 - **Kiểm thử bắt buộc:** Unit/component test cho `login-gallery` (chia 2 dây `12`/`8`/`5`/`0` ảnh, bỏ auto-slide, mở Lightbox 2 cột, `‹/›`, `Esc`, hiện/ẩn link `postUrl`), `branding-admin` (validate `postUrl` & `caption <= 2000`), `calendar-math` & `calendar-workspace` (mặc định Chia đôi, nút chuyển Timeline ngang, bấm ngày lọc trái, hover sáng dải ngày, mở Drawer), `i18n-parity`.
 - **Ngoài phạm vi:** Đổi API `/api/v1/tasks`, sửa mã backend `src/server/*`, xóa chế độ Timeline ngang.
 - **Mức rủi ro:** Trung bình
-- **Trạng thái:** `Done (chờ duyệt merge PR — /login 2 dây 6+6 + Lightbox 2 cột, /admin/branding form postUrl/caption, /tasks Split View + Timeline toggle, i18n 100%, lint/typecheck/build/unit pass)`
+- **Trạng thái:** `Done (đã duyệt & merge main — /login 2 dây 6+6 + Lightbox 2 cột portal căn giữa 0a554cd + giới hạn khung ít ảnh 210px 6da7dfe, /admin/branding form postUrl/caption, /tasks Split View + Timeline toggle, i18n 100%, lint/typecheck/build/unit/E2E pass)`
 
 ### CR-15-03
 - **ID:** `CR-15-03`
@@ -1099,4 +1099,4 @@
 - **Kiểm thử bắt buộc:** Full Vitest + Restore Verify + Next Build + Full Playwright Chrome E2E trên `beam_test`.
 - **Ngoài phạm vi:** Sửa code nghiệp vụ trực tiếp hoặc tự merge `main`.
 - **Mức rủi ro:** Cao (`[RỦI RO CAO]`)
-- **Trạng thái:** `Done (chờ duyệt merge PR — qa-reviewer ngữ cảnh sạch VERDICT: PASS: 10/10 cổng kiểm tra, 63/63 unit / 360 test, 22/22 integration / 45 test, db:restore:verify 24 bảng, next build 44/44 route + Proxy, 55/55 Chrome E2E 3.9m, 13/13 mục 6A.8, 0 Blocker, 0 Major, 2 Minor không chặn)`
+- **Trạng thái:** `Done (đã duyệt & merge main — qa-reviewer ngữ cảnh sạch VERDICT: PASS: 10/10 cổng kiểm tra, 63/63 unit / 360 test, 22/22 integration / 45 test, db:restore:verify 24 bảng, next build 44/44 route + Proxy, 55/55 Chrome E2E 3.9m + tái xác nhận 4/4 branding-login-gallery.spec.ts 17.4s, 13/13 mục 6A.8, 0 Blocker, 0 Major, 2 Minor không chặn)`
