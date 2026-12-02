@@ -34,6 +34,7 @@ export async function PATCH(
       itemId,
       title: input.title,
       caption: input.caption,
+      postUrl: input.postUrl,
       dataUrl: input.dataUrl,
     });
     return createAuthenticatedJsonResponse(data, {

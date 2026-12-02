@@ -60,6 +60,7 @@ function GalleryItemCard(props: {
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const t = useTranslations('branding.gallery');
   const { item, index } = props;
 
   return (
@@ -71,6 +72,7 @@ function GalleryItemCard(props: {
       <div className="gallery-admin-meta">
         <h3 className="gallery-admin-title">{item.title}</h3>
         {item.caption ? <p className="gallery-admin-caption">{item.caption}</p> : null}
+        {item.postUrl ? <span className="ui-chip gallery-admin-post-badge">{t('hasPostLinkBadge')}</span> : null}
       </div>
       <GalleryItemActions
         title={item.title}

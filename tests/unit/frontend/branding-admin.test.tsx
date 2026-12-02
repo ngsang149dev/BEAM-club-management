@@ -6,7 +6,7 @@ import enMessages from '../../../messages/en.json';
 import viMessages from '../../../messages/vi.json';
 import { ApiClientError } from '@/features/shared/api/client';
 import { PermissionsProvider } from '@/features/shared/permissions/can';
-import { MAX_LOGIN_GALLERY_ITEMS } from '@/lib/media';
+import { LOGIN_GALLERY_CAPTION_MAX, MAX_LOGIN_GALLERY_ITEMS } from '@/lib/media';
 
 const brandingHookMock = vi.hoisted(() => ({
   useBrandingQuery: vi.fn(),
@@ -34,20 +34,27 @@ vi.mock('next/link', () => ({
 }));
 
 import { BrandingAdminView } from '@/features/branding/components/BrandingAdminView';
-import { LoginGalleryDeleteModal, LoginGalleryItemModal } from '@/features/branding/components/LoginGalleryItemModal';
+import {
+  LoginGalleryDeleteModal,
+  LoginGalleryItemModal,
+  buildGalleryDefaultValues,
+  buildGallerySubmitPayload,
+} from '@/features/branding/components/LoginGalleryItemModal';
 import { describeBrandingError } from '@/features/branding/error-mapping';
 import type { LoginGalleryItemDto } from '@/features/branding/hooks/useBranding';
 import { swapAdjacentGalleryIds } from '@/features/branding/hooks/useLoginGalleryAdmin';
 import { BRAND_ASSET_FILE_ACCEPT } from '@/features/shared/image-compress';
 
-function makeGalleryItem(index: number): LoginGalleryItemDto {
+function makeGalleryItem(index: number, overrides: Partial<LoginGalleryItemDto> = {}): LoginGalleryItemDto {
   return {
     id: `10000000-0000-4000-8000-0000000000${String(index + 1).padStart(2, '0')}`,
     title: `Khoảnh khắc ${index + 1}`,
     caption: index % 2 === 0 ? `Chú thích ${index + 1}` : null,
+    postUrl: index % 2 === 0 ? `https://facebook.com/beam/posts/${index + 1}` : null,
     imageUrl: `/api/v1/branding/gallery/item-${index + 1}/image?v=100`,
     orderIndex: index,
     updatedAt: '2026-11-26T00:00:00.000Z',
+    ...overrides,
   };
 }
 
@@ -59,7 +66,7 @@ function renderWithIntl(node: ReactNode, locale: 'vi' | 'en' = 'vi') {
   );
 }
 
-describe('BrandingAdminView & LoginGalleryAdminSection (CR-07-02)', () => {
+describe('BrandingAdminView & LoginGalleryAdminSection (CR-15-02)', () => {
   beforeEach(() => {
     brandingHookMock.useBrandingQuery.mockReset();
     brandingHookMock.useBrandingQuery.mockReturnValue({
@@ -102,7 +109,7 @@ describe('BrandingAdminView & LoginGalleryAdminSection (CR-07-02)', () => {
     expect(html).toContain('<button type="button" class="ui-btn ghost" disabled="">Khôi phục mặc định</button>');
   });
 
-  it('renders gallery cards with order badges, move controls, custom wordmark, and disables Add when 12 items reached', () => {
+  it('renders gallery cards with order badges, postUrl badge, custom wordmark, and disables Add at 12 items', () => {
     const twoItems = [makeGalleryItem(1), makeGalleryItem(0)];
     brandingHookMock.useBrandingQuery.mockReturnValue({
       isPending: false,
@@ -130,6 +137,8 @@ describe('BrandingAdminView & LoginGalleryAdminSection (CR-07-02)', () => {
     expect(listHtml).toContain('Khoảnh khắc 1');
     expect(listHtml).toContain('Khoảnh khắc 2');
     expect(listHtml).toContain('src="/api/v1/branding/gallery/item-1/image?v=100"');
+    expect((listHtml.match(/gallery-admin-post-badge/g) ?? [])).toHaveLength(1);
+    expect(listHtml).toContain('Có link bài post');
 
     const fullItems = Array.from({ length: MAX_LOGIN_GALLERY_ITEMS }, (_, idx) => makeGalleryItem(idx));
     brandingHookMock.useBrandingQuery.mockReturnValue({
@@ -147,10 +156,11 @@ describe('BrandingAdminView & LoginGalleryAdminSection (CR-07-02)', () => {
     );
     expect(fullEnHtml).toContain('12 / 12');
     expect(fullEnHtml).toContain('Maximum of 12 photos reached');
+    expect(fullEnHtml).toContain('Post link');
     expect(fullEnHtml).toMatch(/<button[^>]*disabled=""[^>]*>Add photo<\/button>/);
   });
 
-  it('maps GALLERY_LIMIT_REACHED and INVALID_GALLERY_ORDER, swaps adjacent IDs, and renders gallery modals cleanly', () => {
+  it('maps GALLERY_LIMIT_REACHED, INVALID_GALLERY_ORDER & INVALID_POST_URL, renders postUrl & 2000-char caption counter, and normalizes payloads', () => {
     expect(
       describeBrandingError(
         new ApiClientError({ status: 409, code: 'GALLERY_LIMIT_REACHED', messageKey: 'errors.galleryLimitReached', details: {} })
@@ -161,18 +171,64 @@ describe('BrandingAdminView & LoginGalleryAdminSection (CR-07-02)', () => {
         new ApiClientError({ status: 400, code: 'INVALID_GALLERY_ORDER', messageKey: 'errors.invalidGalleryOrder', details: {} })
       )
     ).toBe('invalidGalleryOrder');
+    expect(
+      describeBrandingError(
+        new ApiClientError({ status: 400, code: 'INVALID_POST_URL', messageKey: 'errors.invalidPostUrl', details: {} })
+      )
+    ).toBe('invalidPostUrl');
 
     const items = [makeGalleryItem(0), makeGalleryItem(1), makeGalleryItem(2)];
     expect(swapAdjacentGalleryIds(items, 0, -1)).toBeNull();
     expect(swapAdjacentGalleryIds(items, 2, 1)).toBeNull();
     expect(swapAdjacentGalleryIds(items, 0, 1)).toEqual([items[1]!.id, items[0]!.id, items[2]!.id]);
 
+    expect(
+      buildGallerySubmitPayload({
+        title: '  Workshop AI  ',
+        caption: '  Line 1\nLine 2  ',
+        postUrl: '  HTTPS://facebook.com/beam/posts/99  ',
+      })
+    ).toEqual({
+      title: 'Workshop AI',
+      caption: 'Line 1\nLine 2',
+      postUrl: 'https://facebook.com/beam/posts/99',
+    });
+    expect(
+      buildGallerySubmitPayload({
+        title: 'Workshop AI',
+        caption: '   ',
+        postUrl: '   ',
+      })
+    ).toEqual({
+      title: 'Workshop AI',
+      caption: null,
+      postUrl: null,
+    });
+    expect(() =>
+      buildGallerySubmitPayload({
+        title: 'Workshop AI',
+        caption: '',
+        postUrl: 'javascript:alert(1)',
+      })
+    ).toThrow();
+
+    expect(buildGalleryDefaultValues(items[0])).toEqual({
+      title: 'Khoảnh khắc 1',
+      caption: 'Chú thích 1',
+      postUrl: 'https://facebook.com/beam/posts/1',
+    });
+    expect(buildGalleryDefaultValues(items[1])).toEqual({
+      title: 'Khoảnh khắc 2',
+      caption: '',
+      postUrl: '',
+    });
+
     const editModalHtml = renderWithIntl(
       <LoginGalleryItemModal
         mode="edit"
         item={items[0]}
         isSubmitting={false}
-        error={new ApiClientError({ status: 409, code: 'GALLERY_LIMIT_REACHED', messageKey: 'errors.galleryLimitReached', details: {} })}
+        error={new ApiClientError({ status: 400, code: 'INVALID_POST_URL', messageKey: 'errors.invalidPostUrl', details: {} })}
         onClose={vi.fn()}
         onCreate={vi.fn()}
         onEdit={vi.fn()}
@@ -180,7 +236,12 @@ describe('BrandingAdminView & LoginGalleryAdminSection (CR-07-02)', () => {
     );
     expect(editModalHtml).toContain('Chỉnh sửa ảnh Polaroid');
     expect(editModalHtml).toContain('Khoảnh khắc 1');
-    expect(editModalHtml).toContain('Đã đạt tối đa 12 khung ảnh trang đăng nhập.');
+    expect(editModalHtml).toContain(`maxLength="${LOGIN_GALLERY_CAPTION_MAX}"`);
+    expect(editModalHtml).toContain('rows="4"');
+    expect(editModalHtml).toContain(`${(items[0]?.caption ?? '').length} / 2000`);
+    expect(editModalHtml).toContain('type="url"');
+    expect(editModalHtml).toContain('name="postUrl"');
+    expect(editModalHtml).toContain('Link bài post phải bắt đầu bằng http:// hoặc https://');
 
     const deleteModalHtml = renderWithIntl(
       <LoginGalleryDeleteModal
@@ -207,6 +268,7 @@ describe('BrandingAdminView & LoginGalleryAdminSection (CR-07-02)', () => {
       'en'
     );
     expect(tooLargeGalleryModalHtml).toContain('512 KB');
+    expect(tooLargeGalleryModalHtml).toContain('0 / 2000');
     expect(tooLargeGalleryModalHtml).not.toContain('256 KB after compression');
   });
 });

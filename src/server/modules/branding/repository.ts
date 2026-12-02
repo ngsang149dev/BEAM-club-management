@@ -21,6 +21,7 @@ const GALLERY_METADATA_SELECT = {
   id: loginGalleryItems.id,
   title: loginGalleryItems.title,
   caption: loginGalleryItems.caption,
+  postUrl: loginGalleryItems.postUrl,
   orderIndex: loginGalleryItems.orderIndex,
   updatedAt: loginGalleryItems.updatedAt,
 };
@@ -29,6 +30,7 @@ function buildGalleryUpdatePatch(input: UpdateLoginGalleryItemParams) {
   return {
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.caption !== undefined ? { caption: input.caption } : {}),
+    ...(input.postUrl !== undefined ? { postUrl: input.postUrl } : {}),
     ...(input.mimeType !== undefined && input.data !== undefined
       ? { mimeType: input.mimeType, data: input.data }
       : {}),
@@ -181,6 +183,7 @@ export class DrizzleBrandingRepository implements BrandingRepository {
       .values({
         title: input.title,
         caption: input.caption,
+        postUrl: input.postUrl,
         mimeType: input.mimeType,
         data: input.data,
         orderIndex: input.orderIndex,

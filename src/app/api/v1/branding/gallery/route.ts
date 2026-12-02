@@ -21,6 +21,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       actor: auth.actor,
       title: input.title,
       caption: input.caption,
+      postUrl: input.postUrl,
       dataUrl: input.dataUrl,
     });
     return createAuthenticatedJsonResponse(data, {

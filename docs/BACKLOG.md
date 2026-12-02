@@ -32,6 +32,7 @@
 | **CR-12** | Email tự động Light / Soft Dark Card, làm giàu ngữ cảnh & đồng bộ Preview `/admin/reminders` (`[RỦI RO CAO]`) | FR-31, WQ-27, A4 | Done |
 | **CR-13** | Bảng Tiến độ công việc cá nhân `/progress` (Master–Detail, 2 card, Modal Bình luận, `member.view`/`member.view_detail`, `[RỦI RO CAO]`) | FR-20–26, FR-42 | Done |
 | **CR-14** | Ràng buộc `startAt`/`dueAt` (`0009`), Nhật ký 12 sự kiện `task.*` (`WQ-27`), gộp `/my-tasks` → `/progress`, tinh giản Preview & dọn mã thừa (`A1`–`A4`, `[RỦI RO CAO]`) | Nâng cấp & Tối ưu hệ thống | Done |
+| **CR-15** | Tường ảnh Login 2 dây (6+6) + Modal Bài Post (`postUrl`, `caption <= 2000`) & Giao diện Chia đôi `/tasks` (Full Task toàn CLB + Lịch Deadline) (`[RỦI RO CAO]`) | Nâng cấp `S01`, `CR-07`, `CR-10` | Done (chờ duyệt merge PR) |
 
 ---
 
@@ -1042,3 +1043,60 @@
 - **Tiêu chí chấp nhận:** Đủ 9 cổng CI (`openapi:check`, `typecheck`, `lint`, `arch:check`, `test:unit`, `test:integration`, `db:restore:verify -- --test`, `build`, full Playwright E2E không cảnh báo `pg`), `6A.8` `13/13`, `WQ-27` `audit_logs` an toàn, đạt `VERDICT: PASS`.
 - **Mức rủi ro:** Cao (`[RỦI RO CAO]`)
 - **Trạng thái:** `Done (đã duyệt & merge main — qa-reviewer ngữ cảnh sạch VERDICT: PASS: 9/9 cổng CI, 63/63 unit / 356 test, npm test 85/400, 22/22 integration / 44 test, db:restore:verify 24 bảng, next build 44/44 route, 55/55 Chrome E2E 3.8m, 13/13 mục 6A.8, 0 Blocker, 0 Major)`
+
+---
+
+## Epic CR-15 — Tường ảnh Login 2 dây (`6+6`) + Modal Bài Post & Giao diện Chia đôi `/tasks` (Full Task toàn CLB + Lịch Deadline) (`[RỦI RO CAO]`) *(Done trên nhánh `feat/CR15-login-gallery-and-split-tasks` — chờ duyệt merge PR)*
+
+### CR-15-01
+- **ID:** `CR-15-01`
+- **Tiêu đề:** Migration `0010_login_gallery_post_details.sql` (`post_url`, nới `caption <= 2000`), cập nhật OpenAPI/Zod `branding` & Backend Login Gallery `[RỦI RO CAO]`
+- **Sub-agent phụ trách:** `beam-backend-db`
+- **Liên quan:** `CR-07`, `S01`, `AGENTS.md` (§0 #8, §6A, §7, §8), `docs/DECISIONS.md` (`CR-15`), `docs/ERD.md`, `docs/openapi.yaml`
+- **Phụ thuộc:** `CR-14` (`Done`, merged `main`), chủ dự án duyệt danh sách item & thay đổi migration `0010` / OpenAPI
+- **Mục tài liệu cần đọc:** `AGENTS.md` (§6A, §7, §8), `.agents/skills/beam-backend-db/SKILL.md`, `docs/DECISIONS.md` (`CR-15`), `docs/openapi.yaml`, `db/migrations/0006_login_gallery.sql`, `db/schema/identity.ts`, `src/lib/media.ts`, `src/server/modules/branding/*`, `src/app/api/v1/branding/gallery/**`
+- **Phạm vi file được sửa:** `db/migrations/0010_login_gallery_post_details.sql`, `db/schema/identity.ts`, `docs/ERD.md`, `docs/openapi.yaml`, `src/features/shared/api/schema.d.ts`, `src/lib/media.ts`, `src/server/modules/branding/*`, `src/app/api/v1/branding/gallery/**`, `tests/unit/shared/media.test.ts`, `tests/unit/branding/*`, `tests/integration/branding/*`, `tests/integration/db/schema-invariants.test.ts`
+- **Tiêu chí chấp nhận:**
+  1. Tạo migration cộng thêm, chạy lại idempotent `db/migrations/0010_login_gallery_post_details.sql`: thêm cột `login_gallery_items.post_url text NULL` kèm ràng buộc `CHECK` (`post_url IS NULL OR (char_length(post_url) BETWEEN 8 AND 2048 AND post_url ~ '^https?://[^[:space:][:cntrl:]]+$')`), nới `login_gallery_items_caption_chk` từ `240` lên **`2000`** ký tự, và ghi vào `schema_migrations`; đồng bộ `db/schema/identity.ts` & `docs/ERD.md`.
+  2. Cập nhật cộng thêm `docs/openapi.yaml` & tái sinh `src/features/shared/api/schema.d.ts`: `LoginGalleryItemDto` thêm `postUrl: ["string", "null"]` (`maxLength: 2048`) và nâng `caption.maxLength` lên `2000`; `CreateLoginGalleryItemRequest` & `UpdateLoginGalleryItemRequest` thêm `postUrl` tùy chọn và nâng `caption.maxLength` lên `2000`.
+  3. Cập nhật `src/lib/media.ts` (`LOGIN_GALLERY_CAPTION_MAX = 2000`, `GALLERY_POST_URL_MAX = 2048`, `galleryPostUrlSchema` chỉ cho phép `http://` hoặc `https://` không khoảng trắng/ký tự điều khiển — chặn `javascript:`, `data:`), cùng toàn bộ module `src/server/modules/branding/*` & route `/api/v1/branding/gallery*` (audit chỉ ghi metadata `hasPostUrl`/`updatedFields`, không lộ PII/nhị phân).
+  4. Migration áp sạch trên `beam_test` & `npm run db:restore:verify -- --test` đạt `100%` (giữ nguyên `24` bảng `public`, kiểm tra constraint `post_url` & `caption <= 2000`).
+- **Kiểm thử bắt buộc:** Unit test Zod `src/lib/media.ts` (chấp nhận `http`/`https`/`null`/chuỗi rỗng chuẩn hóa `null`, chặn `javascript:`/`data:`/`> 2048`, caption `<= 2000` vs `2001`), unit test `BrandingService`, integration test PostgreSQL trên `beam_test` (tạo/sửa/lấy `postUrl` + `caption` dài + constraint DB + `audit_logs`), `openapi:check`, `db:restore:verify -- --test`.
+- **Ngoài phạm vi:** Sửa code UI frontend (`CR-15-02`), chạm CSDL production (`AGENTS.md §0 #4`).
+- **Mức rủi ro:** Cao (`[RỦI RO CAO]`)
+- **Trạng thái:** `Done (chờ duyệt merge PR — migration 0010, Zod/Branding service, OpenAPI & schema.d.ts đồng bộ, passed db:migrate, db:restore:verify & backend tests)`
+
+### CR-15-02
+- **ID:** `CR-15-02`
+- **Tiêu đề:** Giao diện `/login` 2 dây treo tĩnh (`6+6`) + Modal Lightbox Bài Post, form `/admin/branding` & Giao diện Chia đôi `/tasks` (`Full Task toàn CLB` + `Lịch Ô Tháng coi Deadline`)
+- **Sub-agent phụ trách:** `beam-frontend`
+- **Liên quan:** `S01`, `CR-07`, `CR-10`, `FR-20`–`FR-26`, `FR-50`, `NFR-07`, `NFR-10`, `WQ-27`, `docs/DECISIONS.md` (`CR-15`), `beam-cr15-wireframes.html`
+- **Phụ thuộc:** `CR-15-01` (khóa `docs/openapi.yaml`, `src/features/shared/api/schema.d.ts` và `src/lib/media.ts`)
+- **Mục tài liệu cần đọc:** `AGENTS.md` (§6A.2, §6A.4, §6A.6, §7), `.agents/skills/beam-frontend/SKILL.md`, `docs/DECISIONS.md` (`CR-15`), `src/features/auth/components/LoginPhotoWall.tsx`, `src/features/branding/components/{LoginGalleryAdminSection,LoginGalleryItemModal}.tsx`, `src/features/calendar/*`, `src/app/globals.css`, `messages/{vi,en}.json`
+- **Phạm vi file được sửa:** `src/features/auth/components/{LoginPhotoWall,LoginPhotoLightbox}.tsx`, `src/features/branding/components/{LoginGalleryAdminSection,LoginGalleryItemModal}.tsx`, `src/features/branding/hooks/{useBranding,useLoginGalleryAdmin}.ts`, `src/features/calendar/**` (`CalendarWorkspaceView.tsx`, `ClubTaskListPane.tsx`, `DeadlineMonthCalendar.tsx`, `useCalendarTasks.ts`, `calendar-math.ts`, ...), `src/app/globals.css`, `messages/{vi,en}.json`, `tests/unit/frontend/**`
+- **Tiêu chí chấp nhận:**
+  1. **`/login` (`LoginPhotoWall` & `LoginPhotoLightbox`):** Desktop (`>= 900px`) nới tỉ lệ cột tường triển lãm (`~62% : 38%`); bỏ hoàn toàn auto-drift & nút mũi tên trượt ngang; hiển thị **2 dây treo tĩnh** tối đa `6` khung trên + `6` khung dưới (khi `N < 12` tự chia cân `ceil(N/2)` trên + `floor(N/2)` dưới; khi `0` ảnh thật hiện `6` khung mẫu `3+3`). Bấm bất kỳ khung nào mở Modal Lightbox 2 cột: trái ảnh gốc `object-fit: contain` + nút `‹ / ›` + phím `← / → / Esc`; phải hiện `Khung k/N`, nhãn dây, tiêu đề đầy đủ, toàn bộ nội dung (`white-space: pre-line`) và nút **`Xem bài post gốc ↗`** (`target="_blank" rel="noopener noreferrer"`) chỉ hiện khi có `postUrl`.
+  2. **`/admin/branding`:** `LoginGalleryItemModal` hỗ trợ nhập nội dung `<= 2000` ký tự (kèm bộ đếm) và `postUrl` không bắt buộc (`http://` / `https://`); `LoginGalleryAdminSection` hiển thị dấu hiệu khung đã gắn link bài post.
+  3. **`/tasks` (Chia đôi `58%` Full Task CLB + `42%` Lịch Ô Tháng Deadline):** Mặc định mở chế độ **`Chia đôi (Danh sách + Lịch)`**, kèm nút chuyển sang **`Timeline ngang`** (`CalendarTimeline` hiện có). Ở chế độ Chia đôi, cột trái tải Full Task công khai toàn CLB (`GET /api/v1/tasks` không cắt theo năm/tháng đang lật trên Lịch; task ẩn không thuộc mình bị lọc `404` ở backend, `0` PII), sắp ưu tiên `Đang làm` theo `dueAt ASC`, lọc theo tab `Đang làm | Đã xong | Tất cả`, Ban, mức hạn Deadline & tìm kiếm `q`; cột phải là Lịch Ô Tháng (`T2–CN`) hiển thị số/màu mật độ deadline từng ngày. Đồng bộ 2 chiều: bấm ô ngày lọc nhanh cột trái kèm chip bỏ lọc; rê chuột/focus dòng task tô sáng dải `startAt → dueAt` & ngày `dueAt` trên Lịch; bấm task mở `TaskDetailDrawer`.
+  4. Tuân thủ `AGENTS.md §6A.6` (`<= 300` dòng/file, `<= 40` dòng/hàm, `complexity <= 10`), `100%` chuỗi qua `messages/{vi,en}.json` (parity `100%`), responsive không tràn ngang trên Mobile `375px` & Desktop `1440px`.
+- **Kiểm thử bắt buộc:** Unit/component test cho `login-gallery` (chia 2 dây `12`/`8`/`5`/`0` ảnh, bỏ auto-slide, mở Lightbox 2 cột, `‹/›`, `Esc`, hiện/ẩn link `postUrl`), `branding-admin` (validate `postUrl` & `caption <= 2000`), `calendar-math` & `calendar-workspace` (mặc định Chia đôi, nút chuyển Timeline ngang, bấm ngày lọc trái, hover sáng dải ngày, mở Drawer), `i18n-parity`.
+- **Ngoài phạm vi:** Đổi API `/api/v1/tasks`, sửa mã backend `src/server/*`, xóa chế độ Timeline ngang.
+- **Mức rủi ro:** Trung bình
+- **Trạng thái:** `Done (chờ duyệt merge PR — /login 2 dây 6+6 + Lightbox 2 cột, /admin/branding form postUrl/caption, /tasks Split View + Timeline toggle, i18n 100%, lint/typecheck/build/unit pass)`
+
+### CR-15-03
+- **ID:** `CR-15-03`
+- **Tiêu đề:** Kiểm thử Playwright E2E Chrome & Audit độc lập ngữ cảnh sạch `CR-15` `[RỦI RO CAO]`
+- **Sub-agent phụ trách:** `beam-qa-reviewer` (ngữ cảnh sạch)
+- **Liên quan:** `AGENTS.md` (§6A.8, §7, §8), `CR-15-01`, `CR-15-02`, `WQ-27`, `AC-15`, `AC-20`
+- **Phụ thuộc:** `CR-15-01`, `CR-15-02`
+- **Mục tài liệu cần đọc:** `AGENTS.md` (§6A.8, §7, §8), `.agents/skills/beam-qa-reviewer/SKILL.md`, `docs/DECISIONS.md` (`CR-15`), `tests/e2e/branding-login-gallery.spec.ts`, `tests/e2e/calendar-tasks.spec.ts`
+- **Phạm vi file được sửa:** `tests/e2e/branding-login-gallery.spec.ts`, `tests/e2e/calendar-tasks.spec.ts` (và các `tests/e2e/*.spec.ts` bị ảnh hưởng nếu giao diện `/tasks` đổi chế độ mặc định sang Chia đôi)
+- **Tiêu chí chấp nhận:**
+  1. Chrome E2E xác minh trên `/admin/branding` & `/login`: tạo khung ảnh có `caption > 240` ký tự và `postUrl` hợp lệ (cùng khung không có `postUrl`), kiểm tra hiển thị 2 dây tĩnh (`6+6`), bấm ảnh mở Modal Lightbox 2 cột đọc đủ nội dung, kiểm tra có/không nút `Xem bài post gốc ↗` (`rel="noopener noreferrer"`), điều hướng `‹ / ›` và `Esc`.
+  2. Chrome E2E xác minh trên `/tasks`: chế độ Chia đôi hiển thị Full Task CLB bên trái & Lịch Ô Tháng Deadline bên phải (mọi thành viên xem được task công khai, task bật cờ ẩn **không** lộ với người không liên quan và nhận `404`), bấm ô ngày lọc đúng task hạn ngày đó & xóa chip lọc, hover tô sáng dải ngày, chuyển sang `Timeline ngang` & quay lại, bấm dòng task mở `TaskDetailDrawer`.
+  3. Vượt đủ **9/9 cổng** (`openapi:check`, `typecheck`, `lint`, `arch:check`, `test:unit`, `db:migrate -- --test`, `test:integration`, `db:restore:verify -- --test`, `build`, full Chrome E2E) và audit độc lập `6A.8` (`13/13`), `§7` (chống XSS `postUrl`, `0` PII, ẩn task `404`), `§8` đạt **`VERDICT: PASS`**.
+- **Kiểm thử bắt buộc:** Full Vitest + Restore Verify + Next Build + Full Playwright Chrome E2E trên `beam_test`.
+- **Ngoài phạm vi:** Sửa code nghiệp vụ trực tiếp hoặc tự merge `main`.
+- **Mức rủi ro:** Cao (`[RỦI RO CAO]`)
+- **Trạng thái:** `Done (chờ duyệt merge PR — qa-reviewer ngữ cảnh sạch VERDICT: PASS: 10/10 cổng kiểm tra, 63/63 unit / 360 test, 22/22 integration / 45 test, db:restore:verify 24 bảng, next build 44/44 route + Proxy, 55/55 Chrome E2E 3.9m, 13/13 mục 6A.8, 0 Blocker, 0 Major, 2 Minor không chặn)`

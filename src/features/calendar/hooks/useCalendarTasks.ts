@@ -11,6 +11,8 @@ import {
   type CalendarDeadlineFilter,
 } from '../calendar-math';
 
+export type CalendarViewMode = 'split' | 'timeline';
+
 const VALID_DEADLINE_FILTERS = new Set<CalendarDeadlineFilter>([
   'all',
   'overdue',
@@ -20,12 +22,28 @@ const VALID_DEADLINE_FILTERS = new Set<CalendarDeadlineFilter>([
   'done',
 ]);
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 export interface CalendarUrlState {
+  readonly view: CalendarViewMode;
   readonly year: number;
   readonly deadlineFilter: CalendarDeadlineFilter;
   readonly departmentId: string;
   readonly q: string;
+  readonly selectedDate: string | null;
   readonly selectedTaskId: string | null;
+}
+
+export function parseCalendarViewMode(raw: string | null): CalendarViewMode {
+  return raw === 'timeline' ? 'timeline' : 'split';
+}
+
+export function parseCalendarDateParam(raw: string | null): string | null {
+  const trimmed = raw?.trim() ?? '';
+  if (!ISO_DATE_RE.test(trimmed)) return null;
+  const parsed = Date.parse(`${trimmed}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) return null;
+  return new Date(parsed).toISOString().slice(0, 10) === trimmed ? trimmed : null;
 }
 
 export function parseCalendarYear(raw: string | null, fallbackYear: number): number {
@@ -47,10 +65,12 @@ export function parseCalendarUrlState(
 ): CalendarUrlState {
   const rawTask = searchParams.get('task')?.trim() ?? '';
   return {
+    view: parseCalendarViewMode(searchParams.get('view')),
     year: parseCalendarYear(searchParams.get('year'), defaultYear),
     deadlineFilter: parseCalendarDeadlineFilter(searchParams.get('deadline')),
     departmentId: searchParams.get('dept')?.trim() ?? '',
     q: searchParams.get('q') ?? '',
+    selectedDate: parseCalendarDateParam(searchParams.get('date')),
     selectedTaskId: rawTask.length > 0 ? rawTask : null,
   };
 }
@@ -60,10 +80,12 @@ export function buildCalendarSearchParams(
   defaultYear: number
 ): URLSearchParams {
   const params = new URLSearchParams();
+  if (state.view === 'timeline') params.set('view', 'timeline');
   if (state.year !== defaultYear) params.set('year', String(state.year));
   if (state.deadlineFilter !== 'all') params.set('deadline', state.deadlineFilter);
   if (state.departmentId) params.set('dept', state.departmentId);
   if (state.q.trim()) params.set('q', state.q.trim());
+  if (state.selectedDate) params.set('date', state.selectedDate);
   if (state.selectedTaskId) params.set('task', state.selectedTaskId);
   return params;
 }
@@ -76,13 +98,13 @@ function buildCalendarHref(params: URLSearchParams): string {
 export function buildCalendarTasksQueryParams(
   year: number,
   departmentId: string,
-  q: string
+  q: string,
+  view: CalendarViewMode = 'timeline'
 ) {
-  const { fromIso, toIso } = getYearIsoBounds(year);
   const trimmedQ = q.trim();
+  const dateBounds = view === 'timeline' ? getYearIsoBounds(year) : null;
   return {
-    from: fromIso,
-    to: toIso,
+    ...(dateBounds ? { from: dateBounds.fromIso, to: dateBounds.toIso } : {}),
     ...(departmentId ? { departmentId } : {}),
     ...(trimmedQ ? { q: trimmedQ } : {}),
     sortBy: 'dueAt' as const,
@@ -113,6 +135,26 @@ function useDebouncedCalendarQuerySync(params: {
   }, [searchInput, urlQ, currentQueryString, defaultYear, replace]);
 }
 
+function useCalendarTasksQuery(urlState: CalendarUrlState) {
+  const trimmedQ = urlState.q.trim();
+  return useQuery({
+    queryKey: [
+      ...TASKS_QUERY_KEYS.calendarRoot,
+      {
+        view: urlState.view,
+        ...(urlState.view === 'timeline' ? { year: urlState.year } : {}),
+        departmentId: urlState.departmentId,
+        q: trimmedQ,
+      },
+    ],
+    queryFn: ({ signal }) =>
+      apiFetch('/tasks', {
+        query: buildCalendarTasksQueryParams(urlState.year, urlState.departmentId, trimmedQ, urlState.view),
+        signal,
+      }),
+  });
+}
+
 export function useCalendarTasks() {
   const router = useRouter();
   const searchParams = useSearchParams() ?? new URLSearchParams();
@@ -120,59 +162,31 @@ export function useCalendarTasks() {
   const currentVnYear = Number.parseInt(todayIso.slice(0, 4), 10);
   const urlState = parseCalendarUrlState(searchParams, currentVnYear);
   const currentQueryString = searchParams.toString();
-
   const [searchInput, setSearchInput] = useState(urlState.q);
   const [prevUrlQ, setPrevUrlQ] = useState(urlState.q);
-  if (urlState.q !== prevUrlQ) {
-    setPrevUrlQ(urlState.q);
-    setSearchInput(urlState.q);
-  }
 
-  useDebouncedCalendarQuerySync({
-    searchInput,
-    urlQ: urlState.q,
-    currentQueryString,
-    defaultYear: currentVnYear,
-    replace: router.replace,
-  });
+  if (urlState.q !== prevUrlQ) { setPrevUrlQ(urlState.q); setSearchInput(urlState.q); }
+  useDebouncedCalendarQuerySync({ searchInput, urlQ: urlState.q, currentQueryString, defaultYear: currentVnYear, replace: router.replace });
 
   const updateUrl = (patch: Partial<CalendarUrlState>) => {
-    const nextState: CalendarUrlState = { ...urlState, ...patch };
-    const nextParams = buildCalendarSearchParams(nextState, currentVnYear);
-    if (nextParams.toString() !== currentQueryString) {
-      router.replace(buildCalendarHref(nextParams), { scroll: false });
-    }
+    const nextParams = buildCalendarSearchParams({ ...urlState, ...patch }, currentVnYear);
+    if (nextParams.toString() !== currentQueryString) router.replace(buildCalendarHref(nextParams), { scroll: false });
   };
-
-  const trimmedQ = urlState.q.trim();
-  const tasksQuery = useQuery({
-    queryKey: [
-      ...TASKS_QUERY_KEYS.calendarRoot,
-      { year: urlState.year, departmentId: urlState.departmentId, q: trimmedQ },
-    ],
-    queryFn: ({ signal }) =>
-      apiFetch('/tasks', {
-        query: buildCalendarTasksQueryParams(urlState.year, urlState.departmentId, trimmedQ),
-        signal,
-      }),
-  });
+  const tasksQuery = useCalendarTasksQuery(urlState);
   const departmentsQuery = useTaskDepartmentsQuery(true);
 
   return {
-    todayIso,
-    currentVnYear,
-    state: { ...urlState, q: searchInput },
-    tasksQuery,
-    departments: departmentsQuery.data?.items ?? [],
+    todayIso, currentVnYear, state: { ...urlState, q: searchInput },
+    tasksQuery, departments: departmentsQuery.data?.items ?? [],
+    setView: (view: CalendarViewMode) => updateUrl({ view }),
     setYear: (year: number) => updateUrl({ year }),
     setDeadlineFilter: (deadlineFilter: CalendarDeadlineFilter) => updateUrl({ deadlineFilter }),
     setDepartmentId: (departmentId: string) => updateUrl({ departmentId }),
     setSearchQuery: (q: string) => setSearchInput(q),
+    setSelectedDate: (selectedDate: string | null) => updateUrl({ selectedDate }),
+    toggleSelectedDate: (dateIso: string) => updateUrl({ selectedDate: urlState.selectedDate === dateIso ? null : dateIso }),
     openTaskModal: (selectedTaskId: string) => updateUrl({ selectedTaskId }),
     closeTaskModal: () => updateUrl({ selectedTaskId: null }),
-    resetFilters: () => {
-      setSearchInput('');
-      updateUrl({ deadlineFilter: 'all', departmentId: '', q: '' });
-    },
+    resetFilters: () => { setSearchInput(''); updateUrl({ deadlineFilter: 'all', departmentId: '', q: '', selectedDate: null }); },
   };
 }

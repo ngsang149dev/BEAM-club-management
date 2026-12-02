@@ -1,5 +1,5 @@
 import { badRequest, conflict } from '@/lib/errors';
-import { MAX_LOGIN_GALLERY_ITEMS } from '@/lib/media';
+import { galleryPostUrlSchema, MAX_LOGIN_GALLERY_ITEMS } from '@/lib/media';
 
 export function assertGalleryCapacity(currentCount: number): void {
   if (currentCount >= MAX_LOGIN_GALLERY_ITEMS) {
@@ -54,9 +54,23 @@ export function assertExactGalleryOrderIds(
   }
 }
 
+export function normalizeOptionalGalleryPostUrl(
+  postUrl: string | null | undefined,
+): string | null | undefined {
+  if (postUrl === undefined) {
+    return undefined;
+  }
+  const parsed = galleryPostUrlSchema.safeParse(postUrl);
+  if (!parsed.success) {
+    throw badRequest('errors.invalidPostUrl', { field: 'postUrl' }, 'INVALID_POST_URL');
+  }
+  return parsed.data;
+}
+
 export function collectUpdatedGalleryFields(input: {
   readonly title?: string;
   readonly caption?: string | null;
+  readonly postUrl?: string | null;
   readonly hasImage: boolean;
 }): string[] {
   const fields: string[] = [];
@@ -65,6 +79,9 @@ export function collectUpdatedGalleryFields(input: {
   }
   if (input.caption !== undefined) {
     fields.push('caption');
+  }
+  if (input.postUrl !== undefined) {
+    fields.push('postUrl');
   }
   if (input.hasImage) {
     fields.push('image');

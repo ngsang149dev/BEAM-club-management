@@ -1,8 +1,6 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { TrashBinIcon } from '@/components/TrashIcons';
-import { Can } from '@/features/shared/permissions/can';
 import type { DepartmentDto } from '@/features/tasks/hooks/useTasks';
 import type {
   CalendarDeadlineFilter,
@@ -10,8 +8,11 @@ import type {
   CalendarTierCounts,
   ZoomTier,
 } from '../calendar-math';
+import type { CalendarViewMode } from '../hooks/useCalendarTasks';
+import { CalendarViewModeSwitch, CalendarWorkspaceActions } from './CalendarSplitTopBar';
 
 export interface CalendarToolbarProps {
+  readonly view: CalendarViewMode;
   readonly year: number;
   readonly selectedMonthIndex: number;
   readonly months: readonly CalendarMonthMeta[];
@@ -23,6 +24,7 @@ export interface CalendarToolbarProps {
   readonly q: string;
   readonly departments: readonly DepartmentDto[];
   readonly showTrashButton: boolean;
+  readonly onViewChange: (view: CalendarViewMode) => void;
   readonly onYearChange: (year: number) => void;
   readonly onSelectMonth: (monthIndex: number) => void;
   readonly onCenterToday: () => void;
@@ -231,8 +233,6 @@ function CalendarFilterRow({
 }
 
 export function CalendarToolbar(props: CalendarToolbarProps) {
-  const t = useTranslations('calendar');
-
   return (
     <div className="hcal-toolbar">
       <div className="hcal-toolbar-top">
@@ -245,30 +245,18 @@ export function CalendarToolbar(props: CalendarToolbarProps) {
           onCenterToday={props.onCenterToday}
         />
         <div className="hcal-toolbar-actions">
+          <CalendarViewModeSwitch view={props.view} onViewChange={props.onViewChange} />
           <CalendarZoomControls
             zoomValue={props.zoomValue}
             zoomTier={props.zoomTier}
             onZoomSliderChange={props.onZoomSliderChange}
             onZoomPreset={props.onZoomPreset}
           />
-          {props.showTrashButton ? (
-            <Can permission="task.delete">
-              <button
-                type="button"
-                className="ui-icon-btn hcal-trash-btn"
-                aria-label={t('openTrash')}
-                title={t('openTrash')}
-                onClick={props.onOpenTrash}
-              >
-                <TrashBinIcon size={16} />
-              </button>
-            </Can>
-          ) : null}
-          <Can permission="task.create">
-            <button type="button" className="ui-btn primary is-sm" onClick={props.onOpenCreate}>
-              + {t('createTask')}
-            </button>
-          </Can>
+          <CalendarWorkspaceActions
+            showTrashButton={props.showTrashButton}
+            onOpenTrash={props.onOpenTrash}
+            onOpenCreate={props.onOpenCreate}
+          />
         </div>
       </div>
       <CalendarFilterRow

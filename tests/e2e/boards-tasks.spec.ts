@@ -458,13 +458,13 @@ test.describe('Boards API, Calendar Tasks & My Tasks E2E (CR-10, S05, S06)', () 
     expect(createHiddenRes.status()).toBe(201);
     const hiddenTaskId = ((await createHiddenRes.json()) as { task: { id: string } }).task.id;
 
-    // Verify .deadline-overdue and hidden lock icon on /tasks, zero Priority UI
-    const urgentBar = page.locator(`.hcal-task-bar.deadline-overdue[data-task-id="${urgentTaskId}"]`);
+    // Verify .deadline-overdue and hidden lock icon on /tasks split list, zero Priority UI
+    const urgentBar = page.locator(`.split-task-row.deadline-overdue[data-task-id="${urgentTaskId}"]`);
     await expect(urgentBar).toBeVisible();
     await expect(urgentBar).toContainText(urgentTitle);
     await expect(page.locator('.ui-prio, .prio-p1, .prio-p2, .prio-p3, .prio-p4')).toHaveCount(0);
 
-    const hiddenBar = page.locator(`.hcal-task-bar[data-task-id="${hiddenTaskId}"]`);
+    const hiddenBar = page.locator(`.split-task-row[data-task-id="${hiddenTaskId}"]`);
     await expect(hiddenBar).toBeVisible();
     await expect(hiddenBar.locator('.hcal-task-lock')).toBeVisible();
 
@@ -550,7 +550,7 @@ test.describe('Boards API, Calendar Tasks & My Tasks E2E (CR-10, S05, S06)', () 
     const disposableTaskId = ((await createDispTaskRes.json()) as { task: { id: string } }).task.id;
 
     await page.reload();
-    const dispBar = page.locator(`.hcal-task-bar[data-task-id="${disposableTaskId}"]`);
+    const dispBar = page.locator(`.split-task-row[data-task-id="${disposableTaskId}"]`);
     await expect(dispBar).toBeVisible();
     await dispBar.click();
 
@@ -564,7 +564,7 @@ test.describe('Boards API, Calendar Tasks & My Tasks E2E (CR-10, S05, S06)', () 
     await expect(dispDrawer).toHaveCount(0);
 
     await page.reload();
-    await expect(page.locator(`.hcal-task-bar[data-task-id="${disposableTaskId}"]`)).toHaveCount(0);
+    await expect(page.locator(`.split-task-row[data-task-id="${disposableTaskId}"]`)).toHaveCount(0);
     const [softDeletedRow] = await db
       .select({ deletedAt: tasks.deletedAt })
       .from(tasks)
@@ -578,9 +578,9 @@ test.describe('Boards API, Calendar Tasks & My Tasks E2E (CR-10, S05, S06)', () 
     try {
       await signInAs(basicPage, basicStudentId, '/tasks');
       await expect(
-        basicPage.locator(`.hcal-task-bar[data-task-id="${urgentTaskId}"]`),
+        basicPage.locator(`.split-task-row[data-task-id="${urgentTaskId}"]`),
       ).toBeVisible();
-      await expect(basicPage.locator(`.hcal-task-bar[data-task-id="${hiddenTaskId}"]`)).toHaveCount(0);
+      await expect(basicPage.locator(`.split-task-row[data-task-id="${hiddenTaskId}"]`)).toHaveCount(0);
       await expect(
         basicPage.getByRole('button', { name: `+ ${viMessages.calendar.createTask}` }),
       ).toHaveCount(0);
@@ -728,7 +728,7 @@ test.describe('Boards API, Calendar Tasks & My Tasks E2E (CR-10, S05, S06)', () 
     const progressMainText = await page.locator('main').innerText();
 
     await page.goto('/tasks');
-    await expect(page.locator(`.hcal-task-bar[data-task-id="${activeTaskId}"]`)).toBeVisible();
+    await expect(page.locator(`.split-task-row[data-task-id="${activeTaskId}"]`)).toBeVisible();
     const calendarDomText = await page.locator('main').innerText();
 
     const directResponses = await Promise.all([
@@ -900,7 +900,7 @@ test.describe('Boards API, Calendar Tasks & My Tasks E2E (CR-10, S05, S06)', () 
 
       await page.locator('.app-side a.app-nav-item[href="/tasks"]').click();
       await page.waitForURL(`${BASE_ORIGIN}/tasks`);
-      await page.locator(`.hcal-task-bar[data-task-id="${avatarTaskId}"]`).click();
+      await page.locator(`.split-task-row[data-task-id="${avatarTaskId}"]`).click();
       const updatedModal = getTaskModal(page);
       expect(
         await expectLoadedAvatarImage(updatedModal.locator('.task-acceptance-list .ui-avatar'), expectedPrefix),
@@ -927,7 +927,7 @@ test.describe('Boards API, Calendar Tasks & My Tasks E2E (CR-10, S05, S06)', () 
 
       await page.locator('.app-side a.app-nav-item[href="/tasks"]').click();
       await page.waitForURL(`${BASE_ORIGIN}/tasks`);
-      await page.locator(`.hcal-task-bar[data-task-id="${avatarTaskId}"]`).click();
+      await page.locator(`.split-task-row[data-task-id="${avatarTaskId}"]`).click();
       const revertedModal = getTaskModal(page);
       await expectColorfulInitialsAvatar(
         revertedModal.locator('.task-acceptance-list .ui-avatar'),

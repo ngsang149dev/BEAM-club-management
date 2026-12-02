@@ -159,6 +159,7 @@ export const loginGalleryItems = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     title: text('title').notNull(),
     caption: text('caption'),
+    postUrl: text('post_url'),
     mimeType: text('mime_type').notNull(),
     data: bytea('data').notNull(),
     orderIndex: integer('order_index').notNull(),
@@ -179,7 +180,11 @@ export const loginGalleryItems = pgTable(
     ),
     check(
       'login_gallery_items_caption_chk',
-      sql`${table.caption} IS NULL OR char_length(${table.caption}) <= 240`,
+      sql`${table.caption} IS NULL OR char_length(${table.caption}) <= 2000`,
+    ),
+    check(
+      'login_gallery_items_post_url_chk',
+      sql`${table.postUrl} IS NULL OR (char_length(${table.postUrl}) BETWEEN 8 AND 2048 AND ${table.postUrl} ~ '^https?://[^[:space:][:cntrl:]]+$')`,
     ),
     check(
       'login_gallery_items_mime_type_chk',

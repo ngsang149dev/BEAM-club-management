@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildMonthCalendarGrid,
   buildYearCalendar,
   computeCalendarTierCounts,
   computeDayWidth,
@@ -8,7 +9,10 @@ import {
   getCalendarDeadlineTier,
   getTodayVnIso,
   getYearIsoBounds,
+  groupTasksByDueDateIso,
+  isIsoWithinTaskSpan,
   packCalendarLanes,
+  sortTasksForSplitList,
   zoomTierOf,
 } from '@/features/calendar/calendar-math';
 
@@ -35,6 +39,45 @@ describe('calendar-math pure helpers', () => {
     expect(normal.todayIndex).toBe(-1);
     expect(normal.months[1]).toMatchObject({ monthIndex: 1, label: 'Feb', shortLabel: 'M2', startIndex: 31, dayCount: 28 });
     expect(normal.days[0]?.wdShort).toBe('Thu');
+  });
+
+  it('builds 42-cell Monday-first month calendar grids, groups due dates in VN timezone, checks spans, and sorts split tasks', () => {
+    // Dec 2026 starts on Tuesday (dow=2) -> first cell is Monday 2026-11-30
+    const decGrid = buildMonthCalendarGrid(2026, 11, '2026-12-01');
+    expect(decGrid).toHaveLength(42);
+    expect(decGrid[0]).toMatchObject({ iso: '2026-11-30', dayNumber: 30, inCurrentMonth: false, isToday: false, dow: 1 });
+    expect(decGrid[1]).toMatchObject({ iso: '2026-12-01', dayNumber: 1, inCurrentMonth: true, isToday: true, dow: 2 });
+    expect(decGrid[5]).toMatchObject({ iso: '2026-12-05', isWeekend: true, dow: 6 });
+    expect(decGrid[6]).toMatchObject({ iso: '2026-12-06', isWeekend: true, dow: 0 });
+    expect(decGrid[41]?.dow).toBe(0);
+
+    // Nov 2026 starts on Sunday -> 6 leading Oct days starting Monday 2026-10-26
+    const novGrid = buildMonthCalendarGrid(2026, 10, '2026-12-01');
+    expect(novGrid).toHaveLength(42);
+    expect(novGrid[0]).toMatchObject({ iso: '2026-10-26', inCurrentMonth: false, dow: 1 });
+    expect(novGrid[6]).toMatchObject({ iso: '2026-11-01', inCurrentMonth: true, dow: 0 });
+
+    const tasks = [
+      { id: 't-utc-boundary', title: 'Midnight VN', isCompleted: false, startAt: '2026-11-30T17:00:00Z', dueAt: '2026-11-30T18:00:00Z' },
+      { id: 't-done-early', title: 'Already Done', isCompleted: true, startAt: '2026-11-20T00:00:00Z', dueAt: '2026-11-25T00:00:00Z' },
+      { id: 't-active-later', title: 'Later Active', isCompleted: false, startAt: '2026-12-02T00:00:00Z', dueAt: '2026-12-05T00:00:00Z' },
+      { id: 't-no-due', title: 'No due', isCompleted: false, startAt: null, dueAt: null },
+    ];
+
+    const grouped = groupTasksByDueDateIso(tasks);
+    expect(Object.keys(grouped)).toEqual(['2026-12-01', '2026-11-25', '2026-12-05']);
+    expect(grouped['2026-12-01']?.map((t) => t.id)).toEqual(['t-utc-boundary']);
+
+    expect(isIsoWithinTaskSpan('2026-12-03', tasks[2]!)).toBe(true);
+    expect(isIsoWithinTaskSpan('2026-12-05', tasks[2]!)).toBe(true);
+    expect(isIsoWithinTaskSpan('2026-12-06', tasks[2]!)).toBe(false);
+    expect(isIsoWithinTaskSpan('2026-12-01', tasks[3]!)).toBe(false);
+
+    expect(sortTasksForSplitList(tasks.slice(0, 3)).map((t) => t.id)).toEqual([
+      't-utc-boundary',
+      't-active-later',
+      't-done-early',
+    ]);
   });
 
   it('evaluates the 2-segment exponential zoom curve and zoom tiers accurately', () => {

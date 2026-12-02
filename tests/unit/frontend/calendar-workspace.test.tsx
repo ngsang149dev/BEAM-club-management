@@ -62,9 +62,12 @@ vi.mock('@/features/tasks/hooks/useTaskEvents', async () => {
 import BoardsRedirectPage from '@/app/boards/page';
 import BoardDetailRedirectPage from '@/app/boards/[id]/page';
 import { CalendarWorkspaceView } from '@/features/calendar/components/CalendarWorkspaceView';
+import { ClubTaskListPane } from '@/features/calendar/components/ClubTaskListPane';
+import { DeadlineMonthCalendar } from '@/features/calendar/components/DeadlineMonthCalendar';
 import {
   buildCalendarSearchParams,
   buildCalendarTasksQueryParams,
+  parseCalendarDateParam,
   parseCalendarUrlState,
 } from '@/features/calendar/hooks/useCalendarTasks';
 import { resolveAssignedDepartmentLeads } from '@/features/tasks/drawer-helpers';
@@ -144,6 +147,49 @@ const SAMPLE_TASKS: TaskDto[] = [
   },
 ];
 
+function makeHookValue(overrides: {
+  view?: 'split' | 'timeline';
+  selectedDate?: string | null;
+  tasks?: TaskDto[];
+  isPending?: boolean;
+  isError?: boolean;
+  error?: unknown;
+} = {}) {
+  return {
+    todayIso: '2026-11-20',
+    currentVnYear: 2026,
+    state: {
+      view: overrides.view ?? 'split',
+      year: 2026,
+      deadlineFilter: 'all' as const,
+      departmentId: '',
+      q: '',
+      selectedDate: overrides.selectedDate ?? null,
+      selectedTaskId: null,
+    },
+    tasksQuery: {
+      isPending: overrides.isPending ?? false,
+      isError: overrides.isError ?? false,
+      error: overrides.error ?? null,
+      refetch: vi.fn(),
+      data: overrides.isPending || overrides.isError
+        ? undefined
+        : { items: overrides.tasks ?? SAMPLE_TASKS, meta: { nextCursor: null, limit: 200 } },
+    },
+    departments: [DEPT_MEDIA],
+    setView: vi.fn(),
+    setYear: vi.fn(),
+    setDeadlineFilter: vi.fn(),
+    setDepartmentId: vi.fn(),
+    setSearchQuery: vi.fn(),
+    setSelectedDate: vi.fn(),
+    toggleSelectedDate: vi.fn(),
+    openTaskModal: vi.fn(),
+    closeTaskModal: vi.fn(),
+    resetFilters: vi.fn(),
+  };
+}
+
 function renderWithIntl(node: ReactNode, opts: { permissions?: PermissionCode[]; isAdmin?: boolean; locale?: 'vi' | 'en' } = {}) {
   const locale = opts.locale ?? 'vi';
   const qc = new QueryClient();
@@ -156,119 +202,160 @@ function renderWithIntl(node: ReactNode, opts: { permissions?: PermissionCode[];
   );
 }
 
-describe('CalendarWorkspaceView & CR-10 components', () => {
+describe('CalendarWorkspaceView Split & Timeline + CR-15-02 components', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    calendarHookMocks.useCalendarTasks.mockReturnValue({
-      todayIso: '2026-11-20',
-      currentVnYear: 2026,
-      state: { year: 2026, deadlineFilter: 'all', departmentId: '', q: '', selectedTaskId: null },
-      tasksQuery: { isPending: false, isError: false, error: null, refetch: vi.fn(), data: { items: SAMPLE_TASKS, meta: { nextCursor: null, limit: 200 } } },
-      departments: [DEPT_MEDIA],
-      setYear: vi.fn(),
-      setDeadlineFilter: vi.fn(),
-      setDepartmentId: vi.fn(),
-      setSearchQuery: vi.fn(),
-      openTaskModal: vi.fn(),
-      closeTaskModal: vi.fn(),
-      resetFilters: vi.fn(),
-    });
+    calendarHookMocks.useCalendarTasks.mockReturnValue(makeHookValue());
   });
 
-  it('renders horizontal calendar workspace in vi & en, permissions, deadline tiers, hidden lock, and omits unscheduled tray', () => {
+  it('defaults to Split view with ClubTaskListPane (~58%), DeadlineMonthCalendar (~42%), mode switch, 0 PII & permissions', () => {
+    const htmlVi = renderWithIntl(<CalendarWorkspaceView />, { permissions: ['task.create', 'task.delete'] });
+    expect(htmlVi).toContain('hcal-shell is-split');
+    expect(htmlVi).toContain('Chia đôi: Full Task + Lịch');
+    expect(htmlVi).toContain('Timeline ngang');
+    expect(htmlVi).toContain('Danh sách công việc toàn CLB');
+    expect(htmlVi).toContain('2 việc');
+    expect(htmlVi).toContain('Tất cả (2)');
+    expect(htmlVi).toContain('Đang làm (1)');
+    expect(htmlVi).toContain('Đã xong (1)');
+    expect(htmlVi).toContain('data-task-id="t-over"');
+    expect(htmlVi).toContain('split-task-row deadline-overdue');
+    expect(htmlVi).toContain('split-task-row deadline-done');
+    expect(htmlVi).toContain('Thiết kế poster');
+    expect(htmlVi).toContain('1/1 đã nhận');
+    expect(htmlVi).toContain('1 SP');
+    expect(htmlVi).toContain('Lịch theo dõi Deadline');
+    expect(htmlVi).toContain('Tháng 11 / 2026');
+    expect(htmlVi).toContain('data-date="2026-11-18"');
+    expect(htmlVi).toContain('Tạo công việc');
+    expect(htmlVi).toContain('Thùng rác');
+    expect(htmlVi).not.toContain('@eiu.edu.vn');
+    expect(htmlVi).not.toContain('id="hcal-scroller"');
+
+    const htmlNoCreate = renderWithIntl(<CalendarWorkspaceView />, { locale: 'en', permissions: [] });
+    expect(htmlNoCreate).toContain('Split: Club Tasks + Calendar');
+    expect(htmlNoCreate).toContain('Horizontal timeline');
+    expect(htmlNoCreate).toContain('Club-wide task list');
+    expect(htmlNoCreate).toContain('Deadline Calendar');
+    expect(htmlNoCreate).not.toContain('New task');
+    expect(htmlNoCreate).not.toContain('Trash');
+  });
+
+  it('renders selected date filter chip, hover range highlight, and target due badge in Split components', () => {
+    const listHtml = renderWithIntl(
+      <ClubTaskListPane
+        tasks={SAMPLE_TASKS}
+        departments={[DEPT_MEDIA]}
+        todayIso="2026-11-20"
+        statusTab="all"
+        departmentId=""
+        deadlineFilter="all"
+        q=""
+        selectedDate="2026-11-18"
+        hoveredTaskId="t-over"
+        onStatusTabChange={vi.fn()}
+        onDepartmentChange={vi.fn()}
+        onDeadlineFilterChange={vi.fn()}
+        onSearchChange={vi.fn()}
+        onClearDate={vi.fn()}
+        onResetFilters={vi.fn()}
+        onHoverTask={vi.fn()}
+        onOpenTask={vi.fn()}
+      />
+    );
+    expect(listHtml).toContain('Đang lọc hạn chót ngày 18/11/2026 (1 việc)');
+    expect(listHtml).toContain('Xem lại toàn bộ');
+    expect(listHtml).toContain('Thiết kế poster');
+    expect(listHtml).not.toContain('Duyệt nội dung');
+
+    const calHtml = renderWithIntl(
+      <DeadlineMonthCalendar
+        tasks={SAMPLE_TASKS}
+        year={2026}
+        monthIndex={10}
+        todayIso="2026-11-20"
+        selectedDate="2026-11-18"
+        hoveredTaskId="t-over"
+        onStepMonth={vi.fn()}
+        onJumpToday={vi.fn()}
+        onToggleDate={vi.fn()}
+      />
+    );
+    expect(calHtml).toContain('10/11 → 18/11');
+    expect(calHtml).toContain('is-in-span');
+    expect(calHtml).toContain('is-selected');
+    expect(calHtml).toContain('dcal-due-target');
+    expect(calHtml).toContain('Hạn');
+    expect(calHtml).toContain('1 quá hạn');
+    expect(calHtml).toContain('2 hạn trong tháng');
+    expect((calHtml.match(/class="dcal-cell[ "]/g) ?? [])).toHaveLength(42);
+    expect((calHtml.match(/data-date="/g) ?? [])).toHaveLength(42);
+  });
+
+  it('renders horizontal timeline mode when view="timeline" with zoom controls and filters', () => {
+    calendarHookMocks.useCalendarTasks.mockReturnValue(makeHookValue({ view: 'timeline' }));
     const htmlVi = renderWithIntl(<CalendarWorkspaceView />, { permissions: ['task.create', 'task.delete'] });
     expect(htmlVi).toContain('hcal-shell');
+    expect(htmlVi).not.toContain('hcal-shell is-split');
+    expect(htmlVi).toContain('id="hcal-scroller"');
     expect(htmlVi).toContain('data-zoom-tier="week"');
     expect(htmlVi).toContain('type="range"');
     expect(htmlVi).toContain('value="100"');
-    expect(htmlVi).toContain('Hôm nay');
-    expect(htmlVi).toContain('Năm');
-    expect(htmlVi).toContain('Tháng');
-    expect(htmlVi).toContain('Tuần');
-    expect(htmlVi).toContain('Tạo công việc');
-    expect(htmlVi).toContain('Thùng rác');
     expect(htmlVi).toContain('Tất cả (2)');
     expect(htmlVi).toContain('Quá hạn (1)');
     expect(htmlVi).toContain('Hoàn thành (1)');
     expect(htmlVi).toContain('deadline-overdue');
     expect(htmlVi).toContain('deadline-done');
-    expect(htmlVi).toContain('Thiết kế poster');
-    expect(htmlVi).toContain('1/1 đã nhận');
-    expect(htmlVi).toContain('1 SP');
-    expect(htmlVi).not.toContain('Chưa đặt hạn');
-    expect(htmlVi).not.toContain('hcal-unscheduled');
     expect(htmlVi).not.toContain('prio-p2');
-
-    const htmlNoCreate = renderWithIntl(<CalendarWorkspaceView />, { locale: 'en', permissions: [] });
-    expect(htmlNoCreate).toContain('Today');
-    expect(htmlNoCreate).not.toContain('Unscheduled');
-    expect(htmlNoCreate).not.toContain('Create task');
-    expect(htmlNoCreate).not.toContain('Trash');
-
-    calendarHookMocks.useCalendarTasks.mockReturnValueOnce({
-      todayIso: '2026-11-20',
-      currentVnYear: 2026,
-      state: { year: 2026, deadlineFilter: 'all', departmentId: '', q: '', selectedTaskId: null },
-      tasksQuery: { isPending: false, isError: false, error: null, refetch: vi.fn(), data: { items: [], meta: { nextCursor: null, limit: 200 } } },
-      departments: [],
-      setYear: vi.fn(),
-      setDeadlineFilter: vi.fn(),
-      setDepartmentId: vi.fn(),
-      setSearchQuery: vi.fn(),
-      openTaskModal: vi.fn(),
-      closeTaskModal: vi.fn(),
-      resetFilters: vi.fn(),
-    });
-    const emptyCalendarTrashHtml = renderWithIntl(<CalendarWorkspaceView />, { permissions: ['task.delete'] });
-    expect(emptyCalendarTrashHtml).toContain('Thùng rác');
-    expect(emptyCalendarTrashHtml).toContain('id="hcal-scroller"');
   });
 
-  it('renders calendar loading and error states and parses URL/query helpers accurately', () => {
-    calendarHookMocks.useCalendarTasks.mockReturnValueOnce({
-      todayIso: '2026-11-20',
-      currentVnYear: 2026,
-      state: { year: 2026, deadlineFilter: 'all', departmentId: '', q: '', selectedTaskId: null },
-      tasksQuery: { isPending: true, isError: false, error: null, refetch: vi.fn(), data: undefined },
-      departments: [],
-      setYear: vi.fn(),
-      setDeadlineFilter: vi.fn(),
-      setDepartmentId: vi.fn(),
-      setSearchQuery: vi.fn(),
-      openTaskModal: vi.fn(),
-      closeTaskModal: vi.fn(),
-      resetFilters: vi.fn(),
-    });
+  it('renders loading/error states and parses split/timeline URL & query helpers accurately', () => {
+    calendarHookMocks.useCalendarTasks.mockReturnValueOnce(makeHookValue({ isPending: true }));
     expect(renderWithIntl(<CalendarWorkspaceView />)).toContain('hcal-loading');
 
-    calendarHookMocks.useCalendarTasks.mockReturnValueOnce({
-      todayIso: '2026-11-20',
-      currentVnYear: 2026,
-      state: { year: 2026, deadlineFilter: 'all', departmentId: '', q: '', selectedTaskId: null },
-      tasksQuery: {
-        isPending: false,
+    calendarHookMocks.useCalendarTasks.mockReturnValueOnce(
+      makeHookValue({
         isError: true,
         error: new ApiClientError({ status: 500, code: 'INTERNAL_ERROR', messageKey: 'errors.500.title', details: {}, requestId: 'req-cal-500' }),
-        refetch: vi.fn(),
-        data: undefined,
-      },
-      departments: [],
-      setYear: vi.fn(),
-      setDeadlineFilter: vi.fn(),
-      setDepartmentId: vi.fn(),
-      setSearchQuery: vi.fn(),
-      openTaskModal: vi.fn(),
-      closeTaskModal: vi.fn(),
-      resetFilters: vi.fn(),
-    });
+      })
+    );
     const errHtml = renderWithIntl(<CalendarWorkspaceView />);
     expect(errHtml).toContain('req-cal-500');
     expect(errHtml).toContain('Thử lại');
 
-    const parsed = parseCalendarUrlState(new URLSearchParams('year=2027&deadline=urgent&dept=d-1&q=poster&task=t-9'), 2026);
-    expect(parsed).toEqual({ year: 2027, deadlineFilter: 'urgent', departmentId: 'd-1', q: 'poster', selectedTaskId: 't-9' });
-    expect(buildCalendarSearchParams(parsed, 2026).toString()).toBe('year=2027&deadline=urgent&dept=d-1&q=poster&task=t-9');
-    expect(buildCalendarTasksQueryParams(2026, 'd-1', ' poster ')).toMatchObject({ departmentId: 'd-1', q: 'poster', limit: 200 });
+    expect(parseCalendarDateParam('2026-12-01')).toBe('2026-12-01');
+    expect(parseCalendarDateParam('2026-02-30')).toBeNull();
+    expect(parseCalendarDateParam('invalid')).toBeNull();
+
+    const parsedDefault = parseCalendarUrlState(new URLSearchParams('year=2027&deadline=urgent&dept=d-1&q=poster&task=t-9'), 2026);
+    expect(parsedDefault).toEqual({
+      view: 'split',
+      year: 2027,
+      deadlineFilter: 'urgent',
+      departmentId: 'd-1',
+      q: 'poster',
+      selectedDate: null,
+      selectedTaskId: 't-9',
+    });
+    expect(buildCalendarSearchParams(parsedDefault, 2026).toString()).toBe('year=2027&deadline=urgent&dept=d-1&q=poster&task=t-9');
+
+    const parsedTimeline = parseCalendarUrlState(new URLSearchParams('view=timeline&date=2026-12-04'), 2026);
+    expect(parsedTimeline).toMatchObject({ view: 'timeline', selectedDate: '2026-12-04' });
+    expect(buildCalendarSearchParams(parsedTimeline, 2026).toString()).toBe('view=timeline&date=2026-12-04');
+
+    const splitQuery = buildCalendarTasksQueryParams(2026, 'd-1', ' poster ', 'split');
+    expect(splitQuery).toEqual({ departmentId: 'd-1', q: 'poster', sortBy: 'dueAt', sortOrder: 'asc', limit: 200 });
+    expect('from' in splitQuery).toBe(false);
+    expect('to' in splitQuery).toBe(false);
+
+    const timelineQuery = buildCalendarTasksQueryParams(2026, 'd-1', ' poster ', 'timeline');
+    expect(timelineQuery).toMatchObject({
+      from: '2025-12-31T17:00:00.000Z',
+      to: '2026-12-31T16:59:59.999Z',
+      departmentId: 'd-1',
+      q: 'poster',
+      limit: 200,
+    });
   });
 
   it('renders acceptance switch + department lead banner without PII, deliverables with safe external links, and status controls', () => {

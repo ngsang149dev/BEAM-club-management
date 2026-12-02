@@ -28,6 +28,7 @@ export interface LoginGalleryItemMetadataRecord {
   readonly id: string;
   readonly title: string;
   readonly caption: string | null;
+  readonly postUrl: string | null;
   readonly orderIndex: number;
   readonly updatedAt: Date;
 }
@@ -47,6 +48,7 @@ export interface GalleryStatsRecord {
 export interface CreateLoginGalleryItemParams {
   readonly title: string;
   readonly caption: string | null;
+  readonly postUrl: string | null;
   readonly mimeType: string;
   readonly data: Buffer;
   readonly orderIndex: number;
@@ -58,6 +60,7 @@ export interface UpdateLoginGalleryItemParams {
   readonly id: string;
   readonly title?: string;
   readonly caption?: string | null;
+  readonly postUrl?: string | null;
   readonly mimeType?: string;
   readonly data?: Buffer;
   readonly updatedBy: string;
@@ -140,6 +143,7 @@ export interface CreateGalleryItemCommand {
   readonly actor: AuthActor;
   readonly title: string;
   readonly caption?: string | null;
+  readonly postUrl?: string | null;
   readonly dataUrl: string;
 }
 
@@ -148,6 +152,7 @@ export interface UpdateGalleryItemCommand {
   readonly itemId: string;
   readonly title?: string;
   readonly caption?: string | null;
+  readonly postUrl?: string | null;
   readonly dataUrl?: string;
 }
 

@@ -66,6 +66,15 @@ export interface CalendarPackedTask<T extends CalendarDateTaskLike> {
 
 export type CalendarTierCounts = Record<CalendarDeadlineFilter, number>;
 
+export interface MonthCalendarCell {
+  readonly iso: string;
+  readonly dayNumber: number;
+  readonly inCurrentMonth: boolean;
+  readonly isToday: boolean;
+  readonly isWeekend: boolean;
+  readonly dow: number;
+}
+
 const DAY_MS = 86_400_000;
 const WD_SHORT_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] as const;
 const WD_FULL_VI = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'] as const;
@@ -227,4 +236,66 @@ export function packCalendarLanes<T extends CalendarDateTaskLike>(
   }
 
   return { lanes };
+}
+
+export function buildMonthCalendarGrid(
+  year: number,
+  monthIndex: number,
+  todayIso = getTodayVnIso()
+): MonthCalendarCell[] {
+  const firstDay = new Date(Date.UTC(year, monthIndex, 1));
+  const startDow = (firstDay.getUTCDay() + 6) % 7;
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const cells: MonthCalendarCell[] = [];
+
+  for (let i = 0; i < 42; i += 1) {
+    const dayOffset = i - startDow + 1;
+    const cellDate = new Date(Date.UTC(year, monthIndex, dayOffset));
+    const iso = cellDate.toISOString().slice(0, 10);
+    const dow = cellDate.getUTCDay();
+    cells.push({
+      iso,
+      dayNumber: cellDate.getUTCDate(),
+      inCurrentMonth: dayOffset >= 1 && dayOffset <= daysInMonth,
+      isToday: iso === todayIso,
+      isWeekend: dow === 0 || dow === 6,
+      dow,
+    });
+  }
+  return cells;
+}
+
+export function groupTasksByDueDateIso<T extends { readonly dueAt: string | null }>(
+  tasks: readonly T[]
+): Record<string, T[]> {
+  const grouped: Record<string, T[]> = {};
+  for (const task of tasks) {
+    const dueIso = utcIsoToHoChiMinhInput(task.dueAt);
+    if (!dueIso) continue;
+    const bucket = grouped[dueIso];
+    if (bucket) bucket.push(task);
+    else grouped[dueIso] = [task];
+  }
+  return grouped;
+}
+
+export function isIsoWithinTaskSpan(iso: string, task: CalendarDateTaskLike): boolean {
+  const startIso = utcIsoToHoChiMinhInput(task.startAt);
+  const dueIso = utcIsoToHoChiMinhInput(task.dueAt);
+  if (!startIso && !dueIso) return false;
+  const rangeStart = startIso || dueIso;
+  const rangeEnd = startIso && dueIso ? (dueIso >= startIso ? dueIso : startIso) : rangeStart;
+  return iso >= rangeStart && iso <= rangeEnd;
+}
+
+export function sortTasksForSplitList<
+  T extends { readonly isCompleted: boolean; readonly dueAt: string | null; readonly title: string },
+>(tasks: readonly T[]): T[] {
+  return [...tasks].sort((a, b) => {
+    if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
+    const aDue = a.dueAt ?? '';
+    const bDue = b.dueAt ?? '';
+    if (aDue !== bDue) return aDue.localeCompare(bDue);
+    return a.title.localeCompare(b.title);
+  });
 }

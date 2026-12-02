@@ -376,7 +376,7 @@ export interface paths {
         head?: never;
         /**
          * Update a login gallery item (Admin-only)
-         * @description Requires `is_admin=true`. Updates `title`, `caption`, and/or replaces image (`<= 524288` bytes PNG/JPEG/WEBP) and writes `audit_logs` (`branding.gallery_item_updated`).
+         * @description Requires `is_admin=true`. Updates `title`, `caption`, `postUrl`, and/or replaces image (`<= 524288` bytes PNG/JPEG/WEBP) and writes `audit_logs` (`branding.gallery_item_updated`).
          */
         patch: {
             parameters: {
@@ -3790,6 +3790,7 @@ export interface components {
             id: string;
             title: string;
             caption: string | null;
+            postUrl: string | null;
             imageUrl: string;
             orderIndex: number;
             /** Format: date-time */
@@ -3798,11 +3799,13 @@ export interface components {
         CreateLoginGalleryItemRequest: {
             title: string;
             caption?: string | null;
+            postUrl?: string | null;
             dataUrl: string;
         };
         UpdateLoginGalleryItemRequest: {
             title?: string;
             caption?: string | null;
+            postUrl?: string | null;
             dataUrl?: string;
         };
         ReorderLoginGalleryRequest: {

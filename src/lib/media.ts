@@ -6,7 +6,26 @@ export const MAX_GALLERY_IMAGE_BYTES = 524_288;
 export const MAX_GALLERY_DATA_URL_LENGTH = 760_000;
 export const MAX_LOGIN_GALLERY_ITEMS = 12;
 export const LOGIN_GALLERY_TITLE_MAX = 80;
-export const LOGIN_GALLERY_CAPTION_MAX = 240;
+export const LOGIN_GALLERY_CAPTION_MAX = 2000;
+export const LOGIN_GALLERY_POST_URL_MIN = 8;
+export const LOGIN_GALLERY_POST_URL_MAX = 2048;
+const GALLERY_URL_CONTROL_OR_WHITESPACE_RE = /[\u0000-\u0020\u007F]/;
+
+export function isValidGalleryPostUrl(value: string): boolean {
+  if (GALLERY_URL_CONTROL_OR_WHITESPACE_RE.test(value)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeGalleryPostUrlScheme(value: string): string {
+  return value.replace(/^https?:\/\//i, (prefix) => prefix.toLowerCase());
+}
 
 export const ALLOWED_IMAGE_MIME_TYPES = [
   'image/png',
@@ -39,6 +58,24 @@ export const galleryCaptionSchema = z
   .transform((value) => (value.length === 0 ? null : value))
   .nullable();
 
+export const galleryPostUrlSchema = z
+  .string()
+  .max(LOGIN_GALLERY_POST_URL_MAX, 'errors.invalidPostUrl')
+  .trim()
+  .max(LOGIN_GALLERY_POST_URL_MAX, 'errors.invalidPostUrl')
+  .transform((value) =>
+    value.length === 0 ? null : normalizeGalleryPostUrlScheme(value),
+  )
+  .nullable()
+  .refine(
+    (value) =>
+      value === null ||
+      (value.length >= LOGIN_GALLERY_POST_URL_MIN &&
+        value.length <= LOGIN_GALLERY_POST_URL_MAX &&
+        isValidGalleryPostUrl(value)),
+    { message: 'errors.invalidPostUrl' },
+  );
+
 export const galleryImageDataUrlSchema = z
   .string()
   .trim()
@@ -49,6 +86,7 @@ export const createLoginGalleryItemRequestSchema = z
   .object({
     title: galleryTitleSchema,
     caption: galleryCaptionSchema.optional(),
+    postUrl: galleryPostUrlSchema.optional(),
     dataUrl: galleryImageDataUrlSchema,
   })
   .strict();
@@ -61,6 +99,7 @@ export const updateLoginGalleryItemRequestSchema = z
   .object({
     title: galleryTitleSchema.optional(),
     caption: galleryCaptionSchema.optional(),
+    postUrl: galleryPostUrlSchema.optional(),
     dataUrl: galleryImageDataUrlSchema.optional(),
   })
   .strict()
@@ -68,6 +107,7 @@ export const updateLoginGalleryItemRequestSchema = z
     (value) =>
       value.title !== undefined ||
       value.caption !== undefined ||
+      value.postUrl !== undefined ||
       value.dataUrl !== undefined,
     { message: 'At least one field must be provided' },
   );

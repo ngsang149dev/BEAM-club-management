@@ -82,10 +82,11 @@ class InMemoryBrandingRepository implements BrandingRepository {
   async listGalleryItemsMetadata(): Promise<LoginGalleryItemMetadataRecord[]> {
     return [...this.gallery.values()]
       .sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id))
-      .map(({ id, title, caption, orderIndex, updatedAt }) => ({
+      .map(({ id, title, caption, postUrl, orderIndex, updatedAt }) => ({
         id,
         title,
         caption,
+        postUrl,
         orderIndex,
         updatedAt,
       }));
@@ -125,6 +126,7 @@ class InMemoryBrandingRepository implements BrandingRepository {
       id,
       title: input.title,
       caption: input.caption,
+      postUrl: input.postUrl,
       mimeType: input.mimeType,
       data: Buffer.from(input.data),
       orderIndex: input.orderIndex,
@@ -135,6 +137,7 @@ class InMemoryBrandingRepository implements BrandingRepository {
       id: stored.id,
       title: stored.title,
       caption: stored.caption,
+      postUrl: stored.postUrl,
       orderIndex: stored.orderIndex,
       updatedAt: stored.updatedAt,
     };
@@ -149,6 +152,7 @@ class InMemoryBrandingRepository implements BrandingRepository {
       ...existing,
       title: input.title ?? existing.title,
       caption: input.caption !== undefined ? input.caption : existing.caption,
+      postUrl: input.postUrl !== undefined ? input.postUrl : existing.postUrl,
       mimeType: input.mimeType ?? existing.mimeType,
       data: input.data ? Buffer.from(input.data) : existing.data,
       updatedAt: input.now,
@@ -158,6 +162,7 @@ class InMemoryBrandingRepository implements BrandingRepository {
       id: updated.id,
       title: updated.title,
       caption: updated.caption,
+      postUrl: updated.postUrl,
       orderIndex: updated.orderIndex,
       updatedAt: updated.updatedAt,
     };
@@ -702,5 +707,79 @@ describe('BrandingService', () => {
     const serializedLogs = JSON.stringify(rawLogs);
     expect(serializedAudit).not.toContain(SAMPLE_WEBP_DATA_URL);
     expect(serializedLogs).not.toContain(SAMPLE_WEBP_DATA_URL);
+  });
+
+  it('supports gallery postUrl CRUD, long captions, scheme safety, and metadata-only audit logging', async () => {
+    const { service, auditWriter, clock, rawLogs } = createHarness();
+    const longCaption = 'BEAM Recap\n'.repeat(200).slice(0, 2000);
+    const postUrl = 'https://facebook.com/beamclub/posts/2026-showcase';
+
+    await expect(
+      service.createGalleryItem({
+        actor: ADMIN_ACTOR,
+        title: 'Blocked XSS',
+        postUrl: 'javascript:alert(1)',
+        dataUrl: SAMPLE_PNG_DATA_URL,
+      }),
+    ).rejects.toMatchObject({ httpStatus: 400, code: 'INVALID_POST_URL' });
+    expect(auditWriter.entries).toHaveLength(0);
+
+    const created = await service.createGalleryItem({
+      actor: ADMIN_ACTOR,
+      title: 'Showcase Post',
+      caption: longCaption,
+      postUrl: `  ${postUrl}  `,
+      dataUrl: SAMPLE_PNG_DATA_URL,
+    });
+    expect(created.item.caption).toBe(longCaption);
+    expect(created.item.postUrl).toBe(postUrl);
+    expect(auditWriter.entries[0]?.detail).toMatchObject({
+      itemId: created.item.id,
+      hasPostUrl: true,
+    });
+
+    clock.advanceByMs(1_000);
+    await expect(
+      service.updateGalleryItem({
+        actor: ADMIN_ACTOR,
+        itemId: created.item.id,
+        postUrl: 'data:text/html,<script>1</script>',
+      }),
+    ).rejects.toMatchObject({ httpStatus: 400, code: 'INVALID_POST_URL' });
+
+    const nextPostUrl = 'http://eiu.edu.vn/beam/post-2';
+    const updatedUrlOnly = await service.updateGalleryItem({
+      actor: ADMIN_ACTOR,
+      itemId: created.item.id,
+      postUrl: nextPostUrl,
+    });
+    expect(updatedUrlOnly.item.postUrl).toBe(nextPostUrl);
+    expect(updatedUrlOnly.item.caption).toBe(longCaption);
+    expect(auditWriter.entries[1]?.detail).toEqual({
+      itemId: created.item.id,
+      updatedFields: ['postUrl'],
+      hasPostUrl: true,
+    });
+
+    clock.advanceByMs(1_000);
+    const clearedUrl = await service.updateGalleryItem({
+      actor: ADMIN_ACTOR,
+      itemId: created.item.id,
+      postUrl: '   ',
+    });
+    expect(clearedUrl.item.postUrl).toBeNull();
+    expect(auditWriter.entries[2]?.detail).toEqual({
+      itemId: created.item.id,
+      updatedFields: ['postUrl'],
+      hasPostUrl: false,
+    });
+
+    const serializedAudit = JSON.stringify(auditWriter.entries);
+    const serializedLogs = JSON.stringify(rawLogs);
+    expect(serializedAudit).not.toContain(postUrl);
+    expect(serializedAudit).not.toContain(nextPostUrl);
+    expect(serializedAudit).not.toContain(longCaption);
+    expect(serializedLogs).not.toContain(postUrl);
+    expect(serializedLogs).not.toContain(nextPostUrl);
   });
 });
