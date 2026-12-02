@@ -147,12 +147,12 @@ describe('Branding Route Handlers integration', () => {
     await pool?.end();
   });
 
-  it('verifies 0006_login_gallery migration, SQL constraints, set_updated_at trigger, and ON DELETE SET NULL', async () => {
+  it('verifies 0006_login_gallery & 0010_login_gallery_post_details migrations, SQL constraints, set_updated_at trigger, and ON DELETE SET NULL', async () => {
     await withRolledBackDb(db, async (tx) => {
       const migResult = await tx.execute(
-        sql`SELECT version FROM schema_migrations WHERE version = '0006_login_gallery'`,
+        sql`SELECT version FROM schema_migrations WHERE version IN ('0006_login_gallery', '0010_login_gallery_post_details')`,
       );
-      expect(migResult.rows).toHaveLength(1);
+      expect(migResult.rows).toHaveLength(2);
 
       const updaterId = randomUUID();
       const seedPasswordHash = await hashPassword(DEV_SEED_PASSWORD);
@@ -171,7 +171,8 @@ describe('Branding Route Handlers integration', () => {
         .insert(loginGalleryItems)
         .values({
           title: 'Trigger Check',
-          caption: 'Initial',
+          caption: 'A'.repeat(2000),
+          postUrl: 'https://eiu.edu.vn/beam/post-1',
           mimeType: 'image/png',
           data: SAMPLE_PNG_BYTES,
           orderIndex: 0,
@@ -179,8 +180,13 @@ describe('Branding Route Handlers integration', () => {
           createdAt: new Date('2026-01-01T00:00:00.000Z'),
           updatedAt: new Date('2026-01-01T00:00:00.000Z'),
         })
-        .returning({ id: loginGalleryItems.id, updatedAt: loginGalleryItems.updatedAt });
+        .returning({
+          id: loginGalleryItems.id,
+          updatedAt: loginGalleryItems.updatedAt,
+          postUrl: loginGalleryItems.postUrl,
+        });
       const rowId = inserted[0]!.id;
+      expect(inserted[0]!.postUrl).toBe('https://eiu.edu.vn/beam/post-1');
 
       await tx
         .update(loginGalleryItems)
@@ -739,10 +745,11 @@ describe('Branding Route Handlers integration', () => {
         ).status,
       ).toBe(400);
 
-      // 3. Create 3 items (320 KB PNG, JPEG, WEBP)
+      // 3. Create 3 items (320 KB PNG with long caption + postUrl, JPEG, WEBP)
       const createItem = async (payload: {
         title: string;
         caption?: string | null;
+        postUrl?: string | null;
         dataUrl: string;
       }) => {
         const res = await galleryPost(
@@ -756,14 +763,38 @@ describe('Branding Route Handlers integration', () => {
         return ((await res.json()) as { item: LoginGalleryItemDto }).item;
       };
 
+      const longCaption = 'BEAM Gala\n'.repeat(200).slice(0, 2000);
+      const initialPostUrl = 'https://facebook.com/beamclub/posts/hackathon-2026';
+
+      for (const badPayload of [
+        { title: 'Bad JS URL', postUrl: 'javascript:alert(1)', dataUrl: jpegDataUrl },
+        { title: 'Bad Data URL', postUrl: 'data:text/html,<script>1</script>', dataUrl: jpegDataUrl },
+        { title: 'Bad Space URL', postUrl: 'https://bad url.com', dataUrl: jpegDataUrl },
+        { title: 'Too Long Caption', caption: 'x'.repeat(2001), dataUrl: jpegDataUrl },
+      ]) {
+        expect(
+          (
+            await galleryPost(
+              new Request('http://localhost:3000/api/v1/branding/gallery', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', cookie: adminCookie },
+                body: JSON.stringify(badPayload),
+              }),
+            )
+          ).status,
+        ).toBe(400);
+      }
+
       const item0 = await createItem({
         title: '  Hackathon 2026  ',
-        caption: '  Opening ceremony  ',
+        caption: `  ${longCaption}  `,
+        postUrl: `  ${initialPostUrl}  `,
         dataUrl: largePngDataUrl,
       });
       const item1 = await createItem({
         title: 'Workshop',
         caption: '   ',
+        postUrl: '   ',
         dataUrl: jpegDataUrl,
       });
       const item2 = await createItem({
@@ -772,11 +803,21 @@ describe('Branding Route Handlers integration', () => {
       });
 
       expect(item0.title).toBe('Hackathon 2026');
-      expect(item0.caption).toBe('Opening ceremony');
+      expect(item0.caption).toBe(longCaption.trim());
+      expect(item0.postUrl).toBe(initialPostUrl);
       expect(item0.orderIndex).toBe(0);
       expect(item1.caption).toBeNull();
+      expect(item1.postUrl).toBeNull();
       expect(item1.orderIndex).toBe(1);
+      expect(item2.postUrl).toBeNull();
       expect(item2.orderIndex).toBe(2);
+
+      const publicBrandingBeforeUpdate = (await (
+        await brandingGet(new Request('http://localhost:3000/api/v1/branding'))
+      ).json()) as { galleryItems: LoginGalleryItemDto[] };
+      expect(publicBrandingBeforeUpdate.galleryItems[0]?.postUrl).toBe(initialPostUrl);
+      expect(publicBrandingBeforeUpdate.galleryItems[0]?.caption).toBe(longCaption.trim());
+      expect(publicBrandingBeforeUpdate.galleryItems[1]?.postUrl).toBeNull();
 
       // 4. Public image endpoint: 400 malformed UUID, 404 missing UUID, 200 binary + CSP/nosniff
       expect(
@@ -856,6 +897,7 @@ describe('Branding Route Handlers integration', () => {
           body: JSON.stringify({
             title: 'Workshop Updated',
             caption: 'Full house',
+            postUrl: 'https://eiu.edu.vn/beam/workshop-recap',
             dataUrl: webpDataUrl,
           }),
         }),
@@ -865,6 +907,31 @@ describe('Branding Route Handlers integration', () => {
       const patched = ((await patchRes.json()) as { item: LoginGalleryItemDto }).item;
       expect(patched.title).toBe('Workshop Updated');
       expect(patched.caption).toBe('Full house');
+      expect(patched.postUrl).toBe('https://eiu.edu.vn/beam/workshop-recap');
+
+      // PATCH only postUrl (update then clear) & reject invalid postUrl
+      const badPatchRes = await galleryItemPatch(
+        new Request(`http://localhost:3000/api/v1/branding/gallery/${item1.id}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json', cookie: adminCookie },
+          body: JSON.stringify({ postUrl: 'javascript:alert(1)' }),
+        }),
+        { params: Promise.resolve({ id: item1.id }) },
+      );
+      expect(badPatchRes.status).toBe(400);
+
+      const clearUrlRes = await galleryItemPatch(
+        new Request(`http://localhost:3000/api/v1/branding/gallery/${item1.id}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json', cookie: adminCookie },
+          body: JSON.stringify({ postUrl: null }),
+        }),
+        { params: Promise.resolve({ id: item1.id }) },
+      );
+      expect(clearUrlRes.status).toBe(200);
+      const cleared = ((await clearUrlRes.json()) as { item: LoginGalleryItemDto }).item;
+      expect(cleared.postUrl).toBeNull();
+      expect(cleared.title).toBe('Workshop Updated');
 
       // 6. Reorder validation & success
       const badOrderRes = await galleryOrderPut(
@@ -959,6 +1026,9 @@ describe('Branding Route Handlers integration', () => {
         jpegDataUrl,
         webpDataUrl,
         SAMPLE_PNG_BYTES.toString('base64'),
+        initialPostUrl,
+        'https://eiu.edu.vn/beam/workshop-recap',
+        longCaption.trim(),
         adminSid,
         memberSid,
       ]) {

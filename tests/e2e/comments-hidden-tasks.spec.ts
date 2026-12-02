@@ -98,12 +98,12 @@ async function openSignedInContext(
 }
 
 function getTaskBar(page: Page, taskId: string): Locator {
-  return page.locator(`.hcal-task-bar[data-task-id="${taskId}"]`);
+  return page.locator(`.split-task-row[data-task-id="${taskId}"]`);
 }
 
 function getTaskBarByTitle(page: Page, title: string): Locator {
-  return page.locator('.hcal-task-bar', {
-    has: page.locator('.hcal-task-title', {
+  return page.locator('.split-task-row', {
+    has: page.locator('.split-row-title', {
       hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
     }),
   });

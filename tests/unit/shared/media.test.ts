@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   AVATAR_PALETTE,
   LOGIN_GALLERY_CAPTION_MAX,
+  LOGIN_GALLERY_POST_URL_MAX,
+  LOGIN_GALLERY_POST_URL_MIN,
   LOGIN_GALLERY_TITLE_MAX,
   MAX_GALLERY_IMAGE_BYTES,
   MAX_IMAGE_BYTES,
   MAX_LOGIN_GALLERY_ITEMS,
   createLoginGalleryItemRequestSchema,
   galleryCaptionSchema,
+  galleryPostUrlSchema,
   galleryTitleSchema,
   getAvatarTone,
   getMemberInitials,
+  isValidGalleryPostUrl,
   reorderLoginGalleryRequestSchema,
   toClubLogoUrl,
   toClubWordmarkUrl,
@@ -148,25 +152,95 @@ describe('shared media helpers', () => {
       galleryTitleSchema.parse('a'.repeat(LOGIN_GALLERY_TITLE_MAX + 1)),
     ).toThrow();
 
+    expect(LOGIN_GALLERY_CAPTION_MAX).toBe(2000);
+    expect(LOGIN_GALLERY_POST_URL_MIN).toBe(8);
+    expect(LOGIN_GALLERY_POST_URL_MAX).toBe(2048);
+
     expect(galleryCaptionSchema.parse('   ')).toBeNull();
     expect(galleryCaptionSchema.parse(null)).toBeNull();
     expect(galleryCaptionSchema.parse('  Spring event  ')).toBe('Spring event');
+    expect(galleryCaptionSchema.parse('a'.repeat(2000))).toHaveLength(2000);
     expect(() =>
       galleryCaptionSchema.parse('a'.repeat(LOGIN_GALLERY_CAPTION_MAX + 1)),
     ).toThrow();
+
+    expect(isValidGalleryPostUrl('http://a')).toBe(true);
+    expect(isValidGalleryPostUrl('https://facebook.com/beam/posts/1?ref=1')).toBe(true);
+    expect(isValidGalleryPostUrl('javascript:alert(1)')).toBe(false);
+    expect(isValidGalleryPostUrl('data:text/html,<script>1</script>')).toBe(false);
+    expect(isValidGalleryPostUrl('ftp://files.local/a')).toBe(false);
+    expect(isValidGalleryPostUrl('https://bad url.com')).toBe(false);
+    expect(isValidGalleryPostUrl('https://example.com/\nline')).toBe(false);
+    expect(isValidGalleryPostUrl('https://example.com/\u007F')).toBe(false);
+    expect(isValidGalleryPostUrl('https://')).toBe(false);
+
+    expect(galleryPostUrlSchema.parse(null)).toBeNull();
+    expect(galleryPostUrlSchema.parse('')).toBeNull();
+    expect(galleryPostUrlSchema.parse('   ')).toBeNull();
+    expect(galleryPostUrlSchema.parse('  https://eiu.edu.vn/beam/1  ')).toBe(
+      'https://eiu.edu.vn/beam/1',
+    );
+    expect(galleryPostUrlSchema.parse('HTTPS://eiu.edu.vn/Post')).toBe(
+      'https://eiu.edu.vn/Post',
+    );
+    expect(galleryPostUrlSchema.parse('HTTP://eiu.edu.vn/Post')).toBe(
+      'http://eiu.edu.vn/Post',
+    );
+    expect(galleryPostUrlSchema.parse('http://a')).toBe('http://a');
+    const maxLenUrl = `https://eiu.edu.vn/${'a'.repeat(LOGIN_GALLERY_POST_URL_MAX - 19)}`;
+    expect(maxLenUrl).toHaveLength(LOGIN_GALLERY_POST_URL_MAX);
+    expect(galleryPostUrlSchema.parse(maxLenUrl)).toBe(maxLenUrl);
+
+    for (const invalidUrl of [
+      'http://',
+      'https://',
+      'javascript:alert(1)',
+      'data:text/plain,hello',
+      'https://bad url.com',
+      'https://example.com/\t1',
+      'https://example.com/\r1',
+      `${maxLenUrl}a`,
+      ' '.repeat(LOGIN_GALLERY_POST_URL_MAX + 1),
+    ]) {
+      const parsed = galleryPostUrlSchema.safeParse(invalidUrl);
+      expect(parsed.success, `Expected invalid URL: ${invalidUrl.slice(0, 40)}`).toBe(false);
+      if (!parsed.success) {
+        expect(parsed.error.issues[0]?.message).toBe('errors.invalidPostUrl');
+      }
+    }
 
     const sampleDataUrl = `data:image/png;base64,${SAMPLE_PNG_BYTES.toString('base64')}`;
     expect(
       createLoginGalleryItemRequestSchema.parse({
         title: '  Hackathon  ',
         caption: '   ',
+        postUrl: '  https://facebook.com/beam/posts/42  ',
         dataUrl: sampleDataUrl,
       }),
     ).toEqual({
       title: 'Hackathon',
       caption: null,
+      postUrl: 'https://facebook.com/beam/posts/42',
       dataUrl: sampleDataUrl,
     });
+    expect(
+      createLoginGalleryItemRequestSchema.parse({
+        title: 'Hackathon',
+        postUrl: '   ',
+        dataUrl: sampleDataUrl,
+      }),
+    ).toEqual({
+      title: 'Hackathon',
+      postUrl: null,
+      dataUrl: sampleDataUrl,
+    });
+    expect(() =>
+      createLoginGalleryItemRequestSchema.parse({
+        title: 'Hackathon',
+        postUrl: 'javascript:alert(1)',
+        dataUrl: sampleDataUrl,
+      }),
+    ).toThrow();
     expect(() =>
       createLoginGalleryItemRequestSchema.parse({
         title: 'Hackathon',
@@ -179,6 +253,19 @@ describe('shared media helpers', () => {
     expect(updateLoginGalleryItemRequestSchema.parse({ caption: '  ' })).toEqual({
       caption: null,
     });
+    expect(
+      updateLoginGalleryItemRequestSchema.parse({
+        postUrl: '  http://eiu.edu.vn/news/9  ',
+      }),
+    ).toEqual({
+      postUrl: 'http://eiu.edu.vn/news/9',
+    });
+    expect(updateLoginGalleryItemRequestSchema.parse({ postUrl: null })).toEqual({
+      postUrl: null,
+    });
+    expect(() =>
+      updateLoginGalleryItemRequestSchema.parse({ postUrl: 'data:text/html,x' }),
+    ).toThrow();
 
     const id1 = '10000000-0000-4000-8000-000000000001';
     expect(reorderLoginGalleryRequestSchema.parse({ itemIds: [id1] })).toEqual({

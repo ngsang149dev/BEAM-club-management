@@ -733,12 +733,12 @@ test.describe('Unified Archive Center E2E (CR-04)', () => {
       expect(wq33Events).toHaveLength(1);
       expect(wq33Events[0]?.changes).toMatchObject({ column_id: { from: null, to: todoColId } });
 
-      // Verify legacy /boards/[id] redirects to /tasks and restored tasks appear on /tasks timeline (no unscheduled tray)
+      // Verify legacy /boards/[id] redirects to /tasks and restored tasks appear on /tasks split list (no unscheduled tray)
       await taskDelPage.goto(`/boards/${activeBoardId}`);
       await taskDelPage.waitForURL(`${BASE_ORIGIN}/tasks`);
       await expect(taskDelPage.locator('.hcal-unscheduled-tray')).toHaveCount(0);
-      await expect(taskDelPage.locator(`.hcal-task-bar[data-task-id="${origColTaskId}"]`)).toBeVisible();
-      await expect(taskDelPage.locator(`.hcal-task-bar[data-task-id="${wq33TaskId}"]`)).toBeVisible();
+      await expect(taskDelPage.locator(`.split-task-row[data-task-id="${origColTaskId}"]`)).toBeVisible();
+      await expect(taskDelPage.locator(`.split-task-row[data-task-id="${wq33TaskId}"]`)).toBeVisible();
 
       await taskDelTracker.assertClean();
     } finally {
@@ -807,11 +807,11 @@ test.describe('Unified Archive Center E2E (CR-04)', () => {
     expect((await restoreMemberPromise).status()).toBe(200);
     await expect(getDesktopRow(page, inactiveRestoreName)).toHaveCount(0);
 
-    // Verify board active via /api/v1/boards, /boards redirects to /tasks, hidden task restored on /tasks timeline, and member active on /members
+    // Verify board active via /api/v1/boards, /boards redirects to /tasks, hidden task restored on /tasks split list, and member active on /members
     await page.goto(`/boards/${activeBoardId}`);
     await page.waitForURL(`${BASE_ORIGIN}/tasks`);
     await expect(page.locator('.hcal-unscheduled-tray')).toHaveCount(0);
-    await expect(page.locator(`.hcal-task-bar[data-task-id="${hiddenTaskId}"]`)).toBeVisible();
+    await expect(page.locator(`.split-task-row[data-task-id="${hiddenTaskId}"]`)).toBeVisible();
 
     await page.goto('/boards');
     await page.waitForURL(`${BASE_ORIGIN}/tasks`);

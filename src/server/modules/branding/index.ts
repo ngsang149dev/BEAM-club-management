@@ -14,6 +14,7 @@ export {
   assertGalleryCapacity,
   collectUpdatedGalleryFields,
   computeNextGalleryOrderIndex,
+  normalizeOptionalGalleryPostUrl,
 } from './policy';
 export {
   CLUB_LOGO_ASSET_KEY,

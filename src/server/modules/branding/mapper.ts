@@ -12,6 +12,7 @@ export interface LoginGalleryItemDto {
   readonly id: string;
   readonly title: string;
   readonly caption: string | null;
+  readonly postUrl: string | null;
   readonly imageUrl: string;
   readonly orderIndex: number;
   readonly updatedAt: string;
@@ -52,6 +53,7 @@ export function toLoginGalleryItemDto(
     id: record.id,
     title: record.title,
     caption: record.caption,
+    postUrl: record.postUrl,
     imageUrl: toLoginGalleryImageUrl(record.id, record.updatedAt),
     orderIndex: record.orderIndex,
     updatedAt: record.updatedAt.toISOString(),

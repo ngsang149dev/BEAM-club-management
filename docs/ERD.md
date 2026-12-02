@@ -92,7 +92,8 @@ erDiagram
     LOGIN_GALLERY_ITEMS {
         uuid id PK
         text title "1..80 chars"
-        text caption "NULL <= 240 chars"
+        text caption "NULL <= 2000 chars"
+        text post_url "http/https 8..2048, NULL"
         text mime_type
         bytea data "<= 512KB"
         integer order_index ">= 0"
@@ -387,7 +388,8 @@ Lưu các khung ảnh Polaroid hiển thị trên Desktop trang `/login` (`CR-07
 |---|---|---|---|---|
 | `id` | `uuid` | NO | `gen_random_uuid()` | `PRIMARY KEY` |
 | `title` | `text` | NO | — | `CHECK (char_length(btrim(title)) BETWEEN 1 AND 80)` |
-| `caption` | `text` | YES | `NULL` | `CHECK (caption IS NULL OR char_length(caption) <= 240)` |
+| `caption` | `text` | YES | `NULL` | `CHECK (caption IS NULL OR char_length(caption) <= 2000)` (`CR-15`) |
+| `post_url` | `text` | YES | `NULL` | `CHECK (post_url IS NULL OR (char_length(post_url) BETWEEN 8 AND 2048 AND post_url ~ '^https?://[^[:space:][:cntrl:]]+$'))` (`CR-15`) |
 | `mime_type` | `text` | NO | — | `CHECK (mime_type IN ('image/png', 'image/jpeg', 'image/webp'))` |
 | `data` | `bytea` | NO | — | `CHECK (octet_length(data) BETWEEN 1 AND 524288)` |
 | `order_index` | `integer` | NO | — | `CHECK (order_index >= 0)` |

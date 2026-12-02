@@ -464,9 +464,8 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
     const tracker = await attachRuntimeErrorTracker(page);
     const adminResponses: string[] = [];
 
-    // /boards redirects to /tasks
+    // /boards redirects to /tasks (default Split View shows all club tasks across years)
     await signInAs(page, adminStudentId, '/boards');
-    await switchCalendarToYear(page, 2025);
 
     const adminBoardsRes = await page.request.get(
       `/api/v1/boards?q=${encodeURIComponent(boardAlphaName)}`,
@@ -484,11 +483,11 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
     expect(alphaTileAdmin?.overdueTaskCount).toBe(2);
 
     await expect(
-      page.locator(`.hcal-task-bar[data-task-id="${taskPublicOverdueId}"]`),
+      page.locator(`.split-task-row[data-task-id="${taskPublicOverdueId}"]`),
     ).toBeVisible();
-    await expect(page.locator(`.hcal-task-bar[data-task-id="${taskDoneOverdueId}"]`)).toBeVisible();
+    await expect(page.locator(`.split-task-row[data-task-id="${taskDoneOverdueId}"]`)).toBeVisible();
     await expect(
-      page.locator(`.hcal-task-bar[data-task-id="${taskHiddenOverdueId}"]`),
+      page.locator(`.split-task-row[data-task-id="${taskHiddenOverdueId}"]`),
     ).toBeVisible();
 
     // Dept A member also sees the hidden task assigned to Dept A
@@ -497,7 +496,6 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
     const deptTracker = await attachRuntimeErrorTracker(deptPage);
     try {
       await signInAs(deptPage, deptMemberStudentId, '/boards');
-      await switchCalendarToYear(deptPage, 2025);
       const deptBoardsRes = await deptPage.request.get(
         `/api/v1/boards?q=${encodeURIComponent(boardAlphaName)}`,
       );
@@ -509,7 +507,7 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
       expect(alphaTileDept?.visibleTaskCount).toBe(4);
       expect(alphaTileDept?.overdueTaskCount).toBe(2);
       await expect(
-        deptPage.locator(`.hcal-task-bar[data-task-id="${taskHiddenOverdueId}"]`),
+        deptPage.locator(`.split-task-row[data-task-id="${taskHiddenOverdueId}"]`),
       ).toBeVisible();
       await deptTracker.assertClean();
     } finally {
@@ -523,7 +521,6 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
     const nonViewerResponses: string[] = [];
     try {
       await signInAs(nonViewerPage, noMemberViewStudentId, '/boards');
-      await switchCalendarToYear(nonViewerPage, 2025);
       const nvBoardsRes = await nonViewerPage.request.get(
         `/api/v1/boards?q=${encodeURIComponent(boardAlphaName)}`,
       );
@@ -538,10 +535,10 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
       expect(alphaTileNv?.overdueTaskCount).toBe(1);
 
       await expect(
-        nonViewerPage.locator(`.hcal-task-bar[data-task-id="${taskPublicOverdueId}"]`),
+        nonViewerPage.locator(`.split-task-row[data-task-id="${taskPublicOverdueId}"]`),
       ).toBeVisible();
       await expect(
-        nonViewerPage.locator(`.hcal-task-bar[data-task-id="${taskHiddenOverdueId}"]`),
+        nonViewerPage.locator(`.split-task-row[data-task-id="${taskHiddenOverdueId}"]`),
       ).toHaveCount(0);
 
       const bodyText = await nonViewerPage.locator('body').innerText();
@@ -561,9 +558,17 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
   }) => {
     const tracker = await attachRuntimeErrorTracker(page);
     await signInAs(page, leadStudentId, `/boards/${boardAlphaId}`);
+
+    // Done task with past dueAt MUST render .deadline-done and NOT .deadline-overdue in Split View AND Timeline
+    const doneSplitRow = page.locator(`.split-task-row[data-task-id="${taskDoneOverdueId}"]`);
+    await expect(doneSplitRow).toBeVisible();
+    await expect(doneSplitRow).toHaveClass(/deadline-done/);
+    await expect(doneSplitRow).not.toHaveClass(/deadline-overdue/);
+    await expect(doneSplitRow).toContainText(viMessages.tasks.deadlineBadgeDone);
+
+    await page.getByRole('tab', { name: viMessages.calendar.viewTimeline, exact: true }).click();
     await switchCalendarToYear(page, 2025);
 
-    // Done task with past dueAt MUST render .deadline-done and NOT .deadline-overdue
     const doneBar = page.locator(`.hcal-task-bar[data-task-id="${taskDoneOverdueId}"]`);
     await expect(doneBar).toBeVisible();
     await expect(doneBar).toHaveClass(/deadline-done/);
@@ -686,10 +691,9 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
 
     try {
       await signInAs(noViewPage, noMemberViewStudentId, `/boards/${boardAlphaId}`);
-      await switchCalendarToYear(noViewPage, 2028);
-      const upcomingBar = noViewPage.locator(`.hcal-task-bar[data-task-id="${taskUpcomingMoveId}"]`);
-      await expect(upcomingBar).toBeVisible();
-      await upcomingBar.click();
+      const upcomingRow = noViewPage.locator(`.split-task-row[data-task-id="${taskUpcomingMoveId}"]`);
+      await expect(upcomingRow).toBeVisible();
+      await upcomingRow.click();
       await expect(noViewPage.locator('aside.task-modal-shell[role="dialog"]')).toBeVisible();
       expect(memberRequests).toEqual([]);
       await noViewTracker.assertClean();
@@ -706,13 +710,12 @@ test.describe('E6 Board Search/Counts, Task Filters/Sort/URL Sync & Card Column 
     const tracker = await attachRuntimeErrorTracker(page);
     const interceptedPayloads: string[] = [];
 
-    // Legacy /boards/{id} redirects to /tasks
+    // Legacy /boards/{id} redirects to /tasks (default Split View)
     await signInAs(page, noMemberViewStudentId, `/boards/${boardAlphaId}`);
-    await switchCalendarToYear(page, 2025);
 
     // Hidden task must never render in DOM for non-viewer
     await expect(
-      page.locator(`.hcal-task-bar[data-task-id="${taskHiddenOverdueId}"]`),
+      page.locator(`.split-task-row[data-task-id="${taskHiddenOverdueId}"]`),
     ).toHaveCount(0);
     await expect(page.getByText(taskHiddenOverdueTitle)).toHaveCount(0);
 

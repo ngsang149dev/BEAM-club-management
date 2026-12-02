@@ -15,14 +15,29 @@ import type {
   UpdateGalleryItemCommand,
 } from './types';
 
+function buildCreatedGalleryAuditDetail(
+  item: LoginGalleryItemMetadataRecord,
+  parsed: ParsedImageAsset,
+): Record<string, unknown> {
+  return {
+    itemId: item.id,
+    mimeType: parsed.mimeType,
+    byteLength: parsed.buffer.byteLength,
+    orderIndex: item.orderIndex,
+    hasPostUrl: Boolean(item.postUrl),
+  };
+}
+
 function buildUpdatedGalleryAuditDetail(
   itemId: string,
   updatedFields: readonly string[],
   parsed: ParsedImageAsset | null,
+  postUrl?: string | null,
 ): Record<string, unknown> {
   return {
     itemId,
     updatedFields: [...updatedFields],
+    ...(postUrl !== undefined ? { hasPostUrl: Boolean(postUrl) } : {}),
     ...(parsed
       ? { mimeType: parsed.mimeType, byteLength: parsed.buffer.byteLength }
       : {}),
@@ -111,14 +126,14 @@ export async function persistGalleryItemInTx(params: {
   await deps.brandingRepo.lockGalleryTable(tx);
   const stats = await deps.brandingRepo.findGalleryStats(tx);
   assertGalleryCapacity(stats.count);
-  const orderIndex = computeNextGalleryOrderIndex(stats.maxOrderIndex);
   const item = await deps.brandingRepo.insertGalleryItem(
     {
       title: command.title,
       caption: command.caption ?? null,
+      postUrl: command.postUrl ?? null,
       mimeType: parsed.mimeType,
       data: parsed.buffer,
-      orderIndex,
+      orderIndex: computeNextGalleryOrderIndex(stats.maxOrderIndex),
       updatedBy: command.actor.id,
       now,
     },
@@ -128,12 +143,7 @@ export async function persistGalleryItemInTx(params: {
     {
       actorId: command.actor.id,
       action: 'branding.gallery_item_created',
-      detail: {
-        itemId: item.id,
-        mimeType: parsed.mimeType,
-        byteLength: parsed.buffer.byteLength,
-        orderIndex: item.orderIndex,
-      },
+      detail: buildCreatedGalleryAuditDetail(item, parsed),
       createdAt: now,
     },
     tx,
@@ -155,6 +165,7 @@ export async function persistUpdatedGalleryItemInTx(params: {
       id: command.itemId,
       title: command.title,
       caption: command.caption,
+      postUrl: command.postUrl,
       mimeType: parsed?.mimeType,
       data: parsed?.buffer,
       updatedBy: command.actor.id,
@@ -169,11 +180,7 @@ export async function persistUpdatedGalleryItemInTx(params: {
     {
       actorId: command.actor.id,
       action: 'branding.gallery_item_updated',
-      detail: buildUpdatedGalleryAuditDetail(
-        command.itemId,
-        updatedFields,
-        parsed,
-      ),
+      detail: buildUpdatedGalleryAuditDetail(command.itemId, updatedFields, parsed, command.postUrl),
       createdAt: now,
     },
     tx,

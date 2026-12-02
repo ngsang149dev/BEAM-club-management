@@ -258,7 +258,7 @@ paths:
     patch:
       tags: [Branding]
       summary: Update a login gallery item (Admin-only)
-      description: Requires `is_admin=true`. Updates `title`, `caption`, and/or replaces image (`<= 524288` bytes PNG/JPEG/WEBP) and writes `audit_logs` (`branding.gallery_item_updated`).
+      description: Requires `is_admin=true`. Updates `title`, `caption`, `postUrl`, and/or replaces image (`<= 524288` bytes PNG/JPEG/WEBP) and writes `audit_logs` (`branding.gallery_item_updated`).
       requestBody:
         required: true
         content:
@@ -2929,7 +2929,7 @@ components:
 
     LoginGalleryItemDto:
       type: object
-      required: [id, title, caption, imageUrl, orderIndex, updatedAt]
+      required: [id, title, caption, postUrl, imageUrl, orderIndex, updatedAt]
       additionalProperties: false
       properties:
         id:
@@ -2941,7 +2941,10 @@ components:
           maxLength: 80
         caption:
           type: ["string", "null"]
-          maxLength: 240
+          maxLength: 2000
+        postUrl:
+          type: ["string", "null"]
+          maxLength: 2048
         imageUrl:
           type: string
         orderIndex:
@@ -2962,7 +2965,10 @@ components:
           maxLength: 80
         caption:
           type: ["string", "null"]
-          maxLength: 240
+          maxLength: 2000
+        postUrl:
+          type: ["string", "null"]
+          maxLength: 2048
         dataUrl:
           type: string
           minLength: 1
@@ -2979,7 +2985,10 @@ components:
           maxLength: 80
         caption:
           type: ["string", "null"]
-          maxLength: 240
+          maxLength: 2000
+        postUrl:
+          type: ["string", "null"]
+          maxLength: 2048
         dataUrl:
           type: string
           minLength: 1

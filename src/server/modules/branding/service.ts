@@ -19,6 +19,7 @@ import {
 import {
   assertExactGalleryOrderIds,
   collectUpdatedGalleryFields,
+  normalizeOptionalGalleryPostUrl,
 } from './policy';
 import { CLUB_LOGO_ASSET_KEY, CLUB_WORDMARK_ASSET_KEY } from './repository';
 import type {
@@ -141,14 +142,18 @@ export class BrandingService {
     command: CreateGalleryItemCommand,
   ): Promise<LoginGalleryItemResponseDto> {
     authorizeAdmin(command.actor);
-    const parsed = parseAndValidateImageDataUrl(
-      command.dataUrl,
-      MAX_GALLERY_IMAGE_BYTES,
-    );
+    const postUrl = normalizeOptionalGalleryPostUrl(command.postUrl) ?? null;
+    const parsed = parseAndValidateImageDataUrl(command.dataUrl, MAX_GALLERY_IMAGE_BYTES);
     const now = this.deps.clock.now();
 
     const created = await this.deps.transactionRunner.runInTransaction((tx) =>
-      persistGalleryItemInTx({ deps: this.deps, tx, command, parsed, now }),
+      persistGalleryItemInTx({
+        deps: this.deps,
+        tx,
+        command: { ...command, postUrl },
+        parsed,
+        now,
+      }),
     );
 
     this.deps.logger.info('Login gallery item created', {
@@ -157,6 +162,7 @@ export class BrandingService {
       mimeType: parsed.mimeType,
       byteLength: parsed.buffer.byteLength,
       orderIndex: created.orderIndex,
+      hasPostUrl: Boolean(created.postUrl),
     });
     return { item: toLoginGalleryItemDto(created) };
   }
@@ -165,13 +171,14 @@ export class BrandingService {
     command: UpdateGalleryItemCommand,
   ): Promise<LoginGalleryItemResponseDto> {
     authorizeAdmin(command.actor);
-    const parsed =
-      command.dataUrl !== undefined
-        ? parseAndValidateImageDataUrl(command.dataUrl, MAX_GALLERY_IMAGE_BYTES)
-        : null;
+    const postUrl = normalizeOptionalGalleryPostUrl(command.postUrl);
+    const parsed = command.dataUrl !== undefined
+      ? parseAndValidateImageDataUrl(command.dataUrl, MAX_GALLERY_IMAGE_BYTES)
+      : null;
     const updatedFields = collectUpdatedGalleryFields({
       title: command.title,
       caption: command.caption,
+      postUrl,
       hasImage: parsed !== null,
     });
     if (updatedFields.length === 0) {
@@ -183,7 +190,7 @@ export class BrandingService {
       persistUpdatedGalleryItemInTx({
         deps: this.deps,
         tx,
-        command,
+        command: { ...command, postUrl },
         parsed,
         updatedFields,
         now,

@@ -501,15 +501,205 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     await pool?.end();
   });
 
-  test('redirects default & legacy /boards routes to /tasks, initializes centered horizontal timeline, supports zoom/period controls, omits unscheduled tray, deadline filters & zero Priority UI', async ({
+  test('defaults /tasks to Split View (58:42 Club Task List + 42-cell Deadline Month Calendar), enforces club public visibility vs hidden 404, supports interactive month/date/hover sync, and toggles to Horizontal Timeline & legacy /boards redirects (CR-15)', async ({
+    browser,
     page,
   }) => {
     const tracker = await attachRuntimeErrorTracker(page);
     await page.setViewportSize({ width: 1280, height: 720 });
 
-    // 1. Default post-login redirect lands on /tasks
+    const splitTasksRequests: string[] = [];
+    page.on('request', (req) => {
+      if (req.method() === 'GET' && req.url().includes('/api/v1/tasks')) {
+        splitTasksRequests.push(req.url());
+      }
+    });
+
+    // 1. Default post-login redirect lands on /tasks in Split View (~58% Left : ~42% Right)
     await signInAs(page, adminStudentId, '/tasks');
+    await expect(page.locator('.hcal-shell.is-split')).toBeVisible();
+    await expect(page.locator('.split-workspace-body')).toBeVisible();
+    await expect(page.locator('#hcal-scroller')).toHaveCount(0);
+
+    // Split View query omits from/to so the Full Club Task List is never clipped by calendar month/year
+    expect(splitTasksRequests.length).toBeGreaterThanOrEqual(1);
+    for (const reqUrl of splitTasksRequests) {
+      const parsed = new URL(reqUrl);
+      if (parsed.pathname === '/api/v1/tasks') {
+        expect(parsed.searchParams.has('from')).toBe(false);
+        expect(parsed.searchParams.has('to')).toBe(false);
+      }
+    }
+
+    const splitBoxes = await page.evaluate(() => {
+      const list = document.querySelector('.split-list-pane')?.getBoundingClientRect();
+      const cal = document.querySelector('.dcal-pane')?.getBoundingClientRect();
+      return {
+        listWidth: list?.width ?? 0,
+        calWidth: cal?.width ?? 0,
+        listTop: list?.top ?? 0,
+        calTop: cal?.top ?? 0,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    });
+    expect(splitBoxes.overflowX).toBe(false);
+    expect(splitBoxes.listWidth).toBeGreaterThan(splitBoxes.calWidth * 1.2);
+    expect(Math.abs(splitBoxes.listTop - splitBoxes.calTop)).toBeLessThanOrEqual(4);
+
+    // 2. Full Club Task List shows all 5 deadline tiers across departments & months, zero Priority UI
+    const listPane = page.locator('.split-list-pane');
+    const calPane = page.locator('.dcal-pane');
+    await expect(listPane.locator(`.split-task-row.deadline-overdue[data-task-id="${overdueTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row.deadline-urgent[data-task-id="${urgentTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row.deadline-soon[data-task-id="${soonTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row.deadline-safe[data-task-id="${safeTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row.deadline-done[data-task-id="${doneTaskId}"]`)).toBeVisible();
+    await expect(page.locator('.ui-prio, .prio-p1, .prio-p2, .prio-p3, .prio-p4')).toHaveCount(0);
+    await expect(page.getByLabel(/priority|độ ưu tiên/i)).toHaveCount(0);
+    await expect(page.locator('.hcal-unscheduled-tray')).toHaveCount(0);
+
+    // Active tasks appear before Done tasks when statusTab="all"
+    const orderInfo = await listPane.evaluate(
+      (paneEl, ids: { uId: string; dId: string }) => {
+        const rows = Array.from(paneEl.querySelectorAll('.split-task-row')).map((el) =>
+          el.getAttribute('data-task-id'),
+        );
+        return { urgentIdx: rows.indexOf(ids.uId), doneIdx: rows.indexOf(ids.dId) };
+      },
+      { uId: urgentTaskId, dId: doneTaskId },
+    );
+    expect(orderInfo.urgentIdx).toBeGreaterThanOrEqual(0);
+    expect(orderInfo.doneIdx).toBeGreaterThan(orderInfo.urgentIdx);
+
+    // 3. Status tabs: Tất cả | Đang làm | Đã xong
+    const statusTabs = listPane.locator('.split-status-tabs');
+    await statusTabs.getByRole('tab', { name: /^Đang làm/ }).click();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${urgentTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${doneTaskId}"]`)).toHaveCount(0);
+
+    await statusTabs.getByRole('tab', { name: /^Đã xong/ }).click();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${doneTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${urgentTaskId}"]`)).toHaveCount(0);
+
+    await statusTabs.getByRole('tab', { name: /^Tất cả/ }).click();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${urgentTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${doneTaskId}"]`)).toBeVisible();
+
+    // 4. Department, Urgency & Search q filters on Split List
+    const splitDeptSelect = listPane.getByLabel(viMessages.calendar.departmentFilterLabel, { exact: true });
+    await splitDeptSelect.selectOption(deptAId);
+    await expect(page).toHaveURL(new RegExp(`dept=${deptAId}`));
+    await expect(listPane.locator(`.split-task-row[data-task-id="${overdueTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${soonTaskId}"]`)).toHaveCount(0);
+
+    const splitUrgencySelect = listPane.getByLabel(viMessages.calendar.urgencyFilterLabel, { exact: true });
+    await splitUrgencySelect.selectOption('overdue');
+    await expect(page).toHaveURL(/deadline=overdue/);
+    await expect(listPane.locator(`.split-task-row[data-task-id="${overdueTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${urgentTaskId}"]`)).toHaveCount(0);
+
+    await splitUrgencySelect.selectOption('all');
+    await splitDeptSelect.selectOption('');
+    const splitSearchInput = listPane.getByLabel(viMessages.calendar.searchLabel, { exact: true });
+    await splitSearchInput.fill(`needle-urgent-${suffix}`);
+    await expect(page).toHaveURL(new RegExp(`q=needle-urgent-${suffix}`));
+    await expect(listPane.locator(`.split-task-row[data-task-id="${urgentTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${overdueTaskId}"]`)).toHaveCount(0);
+
+    await splitSearchInput.fill('');
+    await expect(page).not.toHaveURL(/dept=|q=|deadline=/);
+    await expect(listPane.locator(`.split-task-row[data-task-id="${safeTaskId}"]`)).toBeVisible();
+
+    // 5. Right pane: 42-cell Monday-first Deadline Month Calendar; turning months preserves full left list
+    await expect(calPane.locator('.dcal-weekdays .dcal-wd').first()).toHaveText(viMessages.calendar.weekdaysShort['1']);
+    await expect(calPane.locator('.dcal-weekdays .dcal-wd').last()).toHaveText(viMessages.calendar.weekdaysShort['0']);
+    await expect(calPane.locator('.dcal-cell')).toHaveCount(42);
+
+    const todayIso = vnDateIsoOffset(0);
+    const todayCell = calPane.locator(`.dcal-cell[data-date="${todayIso}"]`);
+    await expect(todayCell).toBeVisible();
+
+    const initialMonthLabel = await calPane.locator('.dcal-month-label').innerText();
+    await calPane.getByLabel(viMessages.calendar.prevMonth, { exact: true }).click();
+    await expect(calPane.locator('.dcal-month-label')).not.toHaveText(initialMonthLabel);
+    // Turning month does NOT clear or filter the left Full Club Task List
+    await expect(listPane.locator(`.split-task-row[data-task-id="${safeTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${overdueTaskId}"]`)).toBeVisible();
+
+    await calPane.getByRole('button', { name: viMessages.calendar.today, exact: true }).click();
+    await expect(calPane.locator('.dcal-month-label')).toHaveText(initialMonthLabel);
+
+    // 6. Clicking a date cell filters left list by dueAt & clear chip resets
+    await todayCell.click();
+    await expect(page).toHaveURL(new RegExp(`date=${todayIso}`));
+    await expect(listPane.locator('.split-date-chip-bar')).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${doneTaskId}"]`)).toBeVisible();
+    await expect(listPane.locator(`.split-task-row[data-task-id="${safeTaskId}"]`)).toHaveCount(0);
+
+    await listPane.getByRole('button', { name: new RegExp(escapeRegex(viMessages.calendar.clearDateFilter)) }).click();
+    await expect(page).not.toHaveURL(/date=/);
+    await expect(listPane.locator('.split-date-chip-bar')).toHaveCount(0);
+    await expect(listPane.locator(`.split-task-row[data-task-id="${safeTaskId}"]`)).toBeVisible();
+
+    // 7. Hovering a task row highlights startAt..dueAt span & due date target on right calendar
+    await listPane.locator(`.split-task-row[data-task-id="${doneTaskId}"]`).hover();
+    await expect(calPane.locator('.dcal-hover-banner.is-active')).toContainText(doneTitle);
+    await expect(todayCell).toHaveClass(/is-in-span/);
+    await expect(todayCell.locator('.dcal-due-target')).toHaveText(viMessages.calendar.dueHereBadge);
+
+    // 8. Non-admin regular member sees public club tasks across ALL departments, while non-viewer hidden task stays invisible & 404
+    const secretTitle = `CR15 Split Secret ${suffix}`;
+    const secretRes = await page.request.post('/api/v1/tasks', {
+      data: {
+        boardId: seedBoardId,
+        columnId: seedTodoColId,
+        title: secretTitle,
+        startAt: vnMidnightUtc(0).toISOString(),
+        dueAt: vnMidnightUtc(4).toISOString(),
+        isHidden: true,
+      },
+    });
+    expect(secretRes.status()).toBe(201);
+    const secretTaskId = ((await secretRes.json()) as { task: { id: string } }).task.id;
+    trackedTaskIds.push(secretTaskId);
+
+    const memberCtx = await browser.newContext();
+    const memberPage = await memberCtx.newPage();
+    const memberTracker = await attachRuntimeErrorTracker(memberPage);
+    try {
+      await signInAs(memberPage, memberStudentId, '/tasks');
+      // Member (in Dept A only, with default permissions) STILL sees Dept B public club tasks
+      await expect(memberPage.locator(`.split-task-row[data-task-id="${overdueTaskId}"]`)).toBeVisible();
+      await expect(memberPage.locator(`.split-task-row[data-task-id="${soonTaskId}"]`)).toBeVisible();
+      await expect(memberPage.locator(`.split-task-row[data-task-id="${safeTaskId}"]`)).toBeVisible();
+      // Hidden task created by admin (not assigned to member/Dept A) is absent & returns 404
+      await expect(memberPage.locator(`.split-task-row[data-task-id="${secretTaskId}"]`)).toHaveCount(0);
+      await expect(memberPage.getByText(secretTitle)).toHaveCount(0);
+      expect((await memberPage.request.get(`/api/v1/tasks/${secretTaskId}`)).status()).toBe(404);
+      await memberTracker.assertClean();
+    } finally {
+      await memberCtx.close();
+    }
+
+    // 9. Mobile 375x812 Split View stacks vertically with zero horizontal overflow
+    await page.setViewportSize({ width: 375, height: 812 });
+    const mobileSplitCheck = await page.evaluate(() => {
+      const list = document.querySelector('.split-list-pane')?.getBoundingClientRect();
+      const cal = document.querySelector('.dcal-pane')?.getBoundingClientRect();
+      return {
+        stacked: Boolean(list && cal && cal.top >= list.bottom - 2),
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    });
+    expect(mobileSplitCheck.stacked).toBe(true);
+    expect(mobileSplitCheck.overflowX).toBe(false);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // 10. Toggle to "Timeline ngang" (?view=timeline) & verify full CR-10 horizontal timeline controls
+    await page.getByRole('tab', { name: viMessages.calendar.viewTimeline, exact: true }).click();
+    await expect(page).toHaveURL(/view=timeline/);
     await expect(page.locator('.hcal-shell')).toBeVisible();
+    await expect(page.locator('.hcal-shell.is-split')).toHaveCount(0);
 
     const scroller = page.locator('#hcal-scroller');
     const canvas = page.locator('#hcal-canvas');
@@ -556,16 +746,14 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     expect(Math.abs(deptSelectBox!.y - searchInputBox!.y)).toBeLessThanOrEqual(4);
     expect(deptSelectBox!.x + deptSelectBox!.width).toBeLessThanOrEqual(searchInputBox!.x);
 
-    // 2. Verify all 5 deadline color classes + zero Priority UI on /tasks
+    // Verify all 5 deadline color classes + zero Priority UI on Timeline
     await expect(page.locator(`.hcal-task-bar.deadline-overdue[data-task-id="${overdueTaskId}"]`)).toBeVisible();
     await expect(page.locator(`.hcal-task-bar.deadline-urgent[data-task-id="${urgentTaskId}"]`)).toBeVisible();
     await expect(page.locator(`.hcal-task-bar.deadline-soon[data-task-id="${soonTaskId}"]`)).toBeVisible();
     await expect(page.locator(`.hcal-task-bar.deadline-safe[data-task-id="${safeTaskId}"]`)).toBeVisible();
     await expect(page.locator(`.hcal-task-bar.deadline-done[data-task-id="${doneTaskId}"]`)).toBeVisible();
-    await expect(page.locator('.ui-prio, .prio-p1, .prio-p2, .prio-p3, .prio-p4')).toHaveCount(0);
-    await expect(page.getByLabel(/priority|độ ưu tiên/i)).toHaveCount(0);
 
-    // 3. Apple range zoom slider + Year/Month/Week presets + Ctrl+Wheel
+    // Apple range zoom slider + Year/Month/Week presets + Ctrl+Wheel
     const zoomSlider = page.getByLabel(viMessages.calendar.zoomAriaLabel, { exact: true });
     await page.getByRole('button', { name: viMessages.calendar.zoomYear, exact: true }).click();
     await expect(canvas).toHaveAttribute('data-zoom-tier', 'year');
@@ -587,7 +775,7 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
       .poll(async () => Number(await zoomSlider.inputValue()))
       .toBeGreaterThan(50);
 
-    // 4. Month select, prev/next month buttons, Today centering & Year switcher
+    // Month select, prev/next month buttons, Today centering & Year switcher
     const waitTimelineCenteredInMonth = async (targetMonthIdx: number) => {
       await expect
         .poll(async () =>
@@ -640,12 +828,7 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     await expect(page).not.toHaveURL(/year=/);
     await expect(page.locator('.hcal-year-label')).toHaveText(String(currentVnYear));
 
-    // 5. Unscheduled tray is permanently removed under CR-14 (A1)
-    await expect(page.locator('.hcal-unscheduled-tray')).toHaveCount(0);
-    await expect(page.locator('.hcal-unscheduled-toggle')).toHaveCount(0);
-    await expect(page.locator('.hcal-unscheduled-chip')).toHaveCount(0);
-
-    // 6. Deadline filter pills with counts, Department filter & Search q
+    // Deadline filter pills with counts, Department filter & Search q in Timeline mode
     const filterGroup = page.getByRole('group', { name: viMessages.calendar.deadlineFilterGroup });
     const allPillText = await filterGroup.locator('button').nth(0).innerText();
     expect(allPillText).toMatch(/Tất cả \(\d+\)/);
@@ -687,9 +870,15 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     await searchInput.fill('');
     await expect(page).not.toHaveURL(/dept=|q=/);
 
-    // 7. Legacy /boards and /boards/[id]?task=[id] redirects preserve ?task= and open near-fullscreen modal
+    // Switch back from Timeline ngang -> Split View
+    await page.getByRole('tab', { name: viMessages.calendar.viewSplit, exact: true }).click();
+    await expect(page).not.toHaveURL(/view=timeline/);
+    await expect(page.locator('.hcal-shell.is-split')).toBeVisible();
+
+    // 11. Legacy /boards and /boards/[id]?task=[id] redirects preserve ?task= and open near-fullscreen modal in Split View
     await page.goto('/boards');
     await page.waitForURL(`${BASE_ORIGIN}/tasks`);
+    await expect(page.locator('.hcal-shell.is-split')).toBeVisible();
 
     await page.goto(`/boards/${seedBoardId}?task=${safeTaskId}`);
     await page.waitForURL(`${BASE_ORIGIN}/tasks?task=${safeTaskId}`);
@@ -798,7 +987,7 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
       trackedBoardIds.push(createdTask.boardId);
     }
 
-    const createdBar = page.locator(`.hcal-task-bar.deadline-soon[data-task-id="${createdTask.id}"]`);
+    const createdBar = page.locator(`.split-task-row.deadline-soon[data-task-id="${createdTask.id}"]`);
     await expect(createdBar).toBeVisible();
     await expect(createdBar).toContainText(createdTitle);
 
@@ -877,7 +1066,7 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     await statusSelect.selectOption('completed');
     expect((await completePromise).status()).toBe(200);
     await expect(statusSelect).toHaveValue('completed');
-    await expect(page.locator(`.hcal-task-bar.deadline-done[data-task-id="${createdTask.id}"]`)).toBeVisible();
+    await expect(page.locator(`.split-task-row.deadline-done[data-task-id="${createdTask.id}"]`)).toBeVisible();
 
     // 6. Inline Comments & History sub-tabs
     const subTabs = modal.locator('.task-subtabs');
@@ -911,7 +1100,7 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
       .click();
     expect((await revertStatusPromise).status()).toBe(200);
     await expect(statusSelect).toHaveValue('active');
-    await expect(page.locator(`.hcal-task-bar.deadline-soon[data-task-id="${createdTask.id}"]`)).toBeVisible();
+    await expect(page.locator(`.split-task-row.deadline-soon[data-task-id="${createdTask.id}"]`)).toBeVisible();
 
     await modal.getByRole('button', { name: viMessages.common.close }).click();
     await expect(modal).toHaveCount(0);
@@ -999,10 +1188,10 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     await progressTabs.getByRole('tab', { name: viMessages.progress.filterOpen, exact: true }).click();
     await expect(myRowBefore).toBeVisible();
 
-    // Open /tasks and click urgent task bar
+    // Open /tasks (Split View) and click urgent task row
     await page.locator('.app-side a.app-nav-item[href="/tasks"]').click();
     await page.waitForURL(`${BASE_ORIGIN}/tasks`);
-    const taskBar = page.locator(`.hcal-task-bar.deadline-urgent[data-task-id="${publicTaskId}"]`);
+    const taskBar = page.locator(`.split-task-row.deadline-urgent[data-task-id="${publicTaskId}"]`);
     await expect(taskBar).toBeVisible();
     await taskBar.click();
 
@@ -1141,7 +1330,7 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     const outsiderTracker = await attachRuntimeErrorTracker(outsiderPage);
     try {
       await signInAs(outsiderPage, outsiderStudentId, '/tasks');
-      await expect(outsiderPage.locator(`.hcal-task-bar[data-task-id="${hiddenTaskId}"]`)).toHaveCount(0);
+      await expect(outsiderPage.locator(`.split-task-row[data-task-id="${hiddenTaskId}"]`)).toHaveCount(0);
       expect((await outsiderPage.request.get(`/api/v1/tasks/${hiddenTaskId}`)).status()).toBe(404);
       expect((await outsiderPage.request.put(`/api/v1/tasks/${hiddenTaskId}/acceptance`, { data: { accepted: true } })).status()).toBe(404);
       expect((await outsiderPage.request.get(`/api/v1/tasks/${hiddenTaskId}/deliverables`)).status()).toBe(404);

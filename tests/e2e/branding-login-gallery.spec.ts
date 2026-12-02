@@ -414,12 +414,15 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       await expect(gallerySection).toContainText(viMessages.branding.gallery.emptyTitle);
 
       for (const badGalleryPayload of [
-        svgDataUrl,
-        spoofedPngDataUrl,
-        createOversizedDataUrl(MAX_GALLERY_IMAGE_BYTES),
+        { title: 'Invalid SVG', dataUrl: svgDataUrl },
+        { title: 'Invalid Spoof', dataUrl: spoofedPngDataUrl },
+        { title: 'Invalid Size', dataUrl: createOversizedDataUrl(MAX_GALLERY_IMAGE_BYTES) },
+        { title: 'Bad JS URL', postUrl: 'javascript:alert(1)', dataUrl: frameDataUrl },
+        { title: 'Bad Data URL', postUrl: 'data:text/html,<script>1</script>', dataUrl: frameDataUrl },
+        { title: 'Caption Too Long', caption: 'c'.repeat(2001), dataUrl: frameDataUrl },
       ]) {
         const res = await page.request.post('/api/v1/branding/gallery', {
-          data: { title: 'Invalid', dataUrl: badGalleryPayload },
+          data: badGalleryPayload,
         });
         expect(res.status()).toBe(400);
       }
@@ -436,10 +439,10 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       );
 
       const frame1Title = `Frame One ${suffix}`;
-      const frame1Caption = `Caption One ${suffix}`;
-      const createFrame1Promise = page.waitForResponse(
-        (res) => res.url().endsWith('/api/v1/branding/gallery') && res.request().method() === 'POST',
-      );
+      const frame1Caption = `Caption One ${suffix}\n\n${'BEAM Club story paragraph. '.repeat(18)}`.trim();
+      expect(frame1Caption.length).toBeGreaterThan(240);
+      const frame1PostUrl = `https://facebook.com/beamclub.eiu/posts/cr15-${suffix}`;
+
       await createModal.locator('input[type="file"]').setInputFiles({
         name: 'frame-1.png',
         mimeType: 'image/png',
@@ -447,10 +450,25 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       });
       await createModal.getByLabel(viMessages.branding.gallery.titleLabel, { exact: true }).fill(frame1Title);
       await createModal.getByLabel(viMessages.branding.gallery.captionLabel, { exact: true }).fill(frame1Caption);
+      await expect(createModal.locator('.gallery-caption-counter')).toHaveText(
+        `${frame1Caption.length} / 2000`,
+      );
+
+      // Client-side validation rejects javascript: postUrl before API call
+      await createModal.getByLabel(viMessages.branding.gallery.postUrlLabel, { exact: true }).fill('javascript:alert(1)');
+      await createModal.getByRole('button', { name: viMessages.branding.gallery.createSubmit, exact: true }).click();
+      await expect(createModal).toContainText(viMessages.branding.gallery.validationPostUrl);
+
+      const createFrame1Promise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/branding/gallery') && res.request().method() === 'POST',
+      );
+      await createModal.getByLabel(viMessages.branding.gallery.postUrlLabel, { exact: true }).fill(frame1PostUrl);
       await createModal.getByRole('button', { name: viMessages.branding.gallery.createSubmit, exact: true }).click();
       const createFrame1Res = await createFrame1Promise;
       expect(createFrame1Res.status()).toBe(201);
-      const frame1Json = (await createFrame1Res.json()) as { item: { id: string } };
+      const frame1Json = (await createFrame1Res.json()) as { item: { id: string; caption: string | null; postUrl: string | null } };
+      expect(frame1Json.item.caption).toBe(frame1Caption);
+      expect(frame1Json.item.postUrl).toBe(frame1PostUrl);
 
       const frame1ImageRes = await page.request.get(`/api/v1/branding/gallery/${frame1Json.item.id}/image`);
       expect(frame1ImageRes.status()).toBe(200);
@@ -459,10 +477,13 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       await expect(gallerySection).toContainText('1 / 12');
       const card1 = gallerySection.locator('article.gallery-admin-card', { hasText: frame1Title });
       await expect(card1).toContainText('#1');
-      await expect(card1).toContainText(frame1Caption);
+      await expect(card1).toContainText(`Caption One ${suffix}`);
+      await expect(card1.locator('.gallery-admin-post-badge')).toHaveText(
+        viMessages.branding.gallery.hasPostLinkBadge,
+      );
       await expectImageLoaded(card1.locator('img.gallery-admin-thumb'));
 
-      // Create Frame 2 (WEBP, optional caption omitted)
+      // Create Frame 2 (WEBP, optional caption & postUrl omitted)
       const webpBuffer = await createCanvasWebpBuffer(page);
       const webpBase64 = webpBuffer.toString('base64');
       const frame2Title = `Frame Two ${suffix}`;
@@ -480,8 +501,12 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       await createModal2.getByRole('button', { name: viMessages.branding.gallery.createSubmit, exact: true }).click();
       const createFrame2Res = await createFrame2Promise;
       expect(createFrame2Res.status()).toBe(201);
-      const frame2Json = (await createFrame2Res.json()) as { item: { id: string } };
+      const frame2Json = (await createFrame2Res.json()) as { item: { id: string; postUrl: string | null } };
+      expect(frame2Json.item.postUrl).toBeNull();
       await expect(gallerySection).toContainText('2 / 12');
+      await expect(
+        gallerySection.locator('article.gallery-admin-card', { hasText: frame2Title }).locator('.gallery-admin-post-badge'),
+      ).toHaveCount(0);
 
       const frame2ImageRes = await page.request.get(`/api/v1/branding/gallery/${frame2Json.item.id}/image`);
       expect(frame2ImageRes.status()).toBe(200);
@@ -509,9 +534,10 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       const jpegDelRes = await page.request.delete(`/api/v1/branding/gallery/${jpegCreatedJson.item.id}`);
       expect(jpegDelRes.status()).toBe(200);
 
-      // Edit Frame 2 (title, caption, photo)
+      // Edit Frame 2 (title, caption > 240, postUrl, photo) then clear postUrl -> null
       const frame2EditedTitle = `Frame Two Edited ${suffix}`;
       const frame2EditedCaption = `Updated Caption ${suffix}`;
+      const frame2PostUrl = `https://eiu.edu.vn/beam/posts/${suffix}`;
       const card2 = gallerySection.locator('article.gallery-admin-card', { hasText: frame2Title });
       await card2.getByRole('button', { name: viMessages.branding.gallery.editAction, exact: true }).click();
       const editModal = page.getByRole('dialog');
@@ -527,12 +553,31 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       });
       await editModal.getByLabel(viMessages.branding.gallery.titleLabel, { exact: true }).fill(frame2EditedTitle);
       await editModal.getByLabel(viMessages.branding.gallery.captionLabel, { exact: true }).fill(frame2EditedCaption);
+      await editModal.getByLabel(viMessages.branding.gallery.postUrlLabel, { exact: true }).fill(frame2PostUrl);
       await editModal.getByRole('button', { name: viMessages.branding.gallery.editSubmit, exact: true }).click();
-      expect((await patchPromise).status()).toBe(200);
+      const patchRes = await patchPromise;
+      expect(patchRes.status()).toBe(200);
+      expect(((await patchRes.json()) as { item: { postUrl: string | null } }).item.postUrl).toBe(frame2PostUrl);
 
       const editedCard2 = gallerySection.locator('article.gallery-admin-card', { hasText: frame2EditedTitle });
       await expect(editedCard2).toContainText(frame2EditedCaption);
+      await expect(editedCard2.locator('.gallery-admin-post-badge')).toHaveCount(1);
       await expectImageLoaded(editedCard2.locator('img.gallery-admin-thumb'));
+
+      // Clear postUrl on Frame 2 via Edit modal -> persisted as null & badge disappears
+      await editedCard2.getByRole('button', { name: viMessages.branding.gallery.editAction, exact: true }).click();
+      const clearModal = page.getByRole('dialog');
+      const clearPatchPromise = page.waitForResponse(
+        (res) =>
+          res.url().includes(`/api/v1/branding/gallery/${frame2Json.item.id}`) &&
+          res.request().method() === 'PATCH',
+      );
+      await clearModal.getByLabel(viMessages.branding.gallery.postUrlLabel, { exact: true }).fill('');
+      await clearModal.getByRole('button', { name: viMessages.branding.gallery.editSubmit, exact: true }).click();
+      const clearPatchRes = await clearPatchPromise;
+      expect(clearPatchRes.status()).toBe(200);
+      expect(((await clearPatchRes.json()) as { item: { postUrl: string | null } }).item.postUrl).toBeNull();
+      await expect(editedCard2.locator('.gallery-admin-post-badge')).toHaveCount(0);
 
       // Reorder: move #2 left -> becomes #1
       const reorderPromise = page.waitForResponse(
@@ -620,6 +665,9 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
         frameBase64,
         frameReplaceBase64,
         webpBase64,
+        frame1Caption,
+        frame1PostUrl,
+        frame2PostUrl,
         adminStudentId,
         hrMemberStudentId,
         adminEmail,
@@ -822,7 +870,7 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
     await tracker.assertClean();
   });
 
-  test('renders 4 sample Polaroid frames when empty, switches to ordered real frames on desktop (1280x720) with arrow + mouse drag, and hides on mobile (390x844)', async ({
+  test('renders 2 static hanging wires (6 sample frames 3+3 when empty, balanced real frames up to 6+6), opens 2-column LoginPhotoLightbox with optional postUrl & keyboard nav, and hides on mobile (CR-15)', async ({
     page,
     browser,
   }) => {
@@ -830,34 +878,138 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
     await db.delete(loginGalleryItems);
 
     try {
-      // 1. Desktop 1280x720 with empty gallery -> 4 sample Polaroid frames
+      // 1. Desktop 1280x720 with empty gallery -> 6 curated sample Polaroid frames (3 top + 3 bottom), zero auto-slide/track
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.goto('/login');
       const loginLeft = page.locator('.login-left');
       await expect(loginLeft).toBeVisible();
-      await expect(loginLeft.locator('.login-photo-wall-count')).toContainText('4 khung ảnh');
-      await expect(loginLeft.locator('figure.login-polaroid-card')).toHaveCount(4);
-      await expect(loginLeft.locator('svg.login-polaroid-svg')).toHaveCount(4);
+      await expect(loginLeft.locator('.login-photo-wall-count')).toContainText('6 khung (3 trên + 3 dưới)');
+      await expect(loginLeft.locator('.login-photo-wall-track')).toHaveCount(0);
+      await expect(loginLeft.locator('.login-photo-wall-arrow')).toHaveCount(0);
+
+      const topWire = loginLeft.locator('.login-wire-group').nth(0);
+      const bottomWire = loginLeft.locator('.login-wire-group').nth(1);
+      await expect(loginLeft.locator(`[aria-label="${viMessages.auth.showcase.wireTop}"]`)).toBeVisible();
+      await expect(loginLeft.locator(`[aria-label="${viMessages.auth.showcase.wireBottom}"]`)).toBeVisible();
+      await expect(topWire.locator('button.login-polaroid-card')).toHaveCount(3);
+      await expect(bottomWire.locator('button.login-polaroid-card')).toHaveCount(3);
+      await expect(loginLeft.locator('svg.login-polaroid-svg')).toHaveCount(6);
       await expect(loginLeft).toContainText(viMessages.auth.showcase.samples.kickoff.title);
-      await expect(loginLeft).toContainText(viMessages.auth.showcase.samples.community.title);
+      await expect(loginLeft).toContainText(viMessages.auth.showcase.samples.showcase.title);
       await expectLoginCollabFooter(page);
 
-      // 2. Admin uploads 5 frames -> /login renders ONLY real frames in orderIndex order
+      // Verify desktop ~62%:38% proportion & zero horizontal overflow
+      const desktopLayout = await page.evaluate(() => {
+        const left = document.querySelector('.login-left')?.getBoundingClientRect();
+        const right = document.querySelector('.login-right')?.getBoundingClientRect();
+        return {
+          leftWidth: left?.width ?? 0,
+          rightWidth: right?.width ?? 0,
+          overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      });
+      expect(desktopLayout.overflowX).toBe(false);
+      expect(desktopLayout.leftWidth).toBeGreaterThan(desktopLayout.rightWidth * 1.3);
+
+      // Click sample frame 1 -> opens 2-column lightbox without postUrl, navigates with ArrowRight/Escape
+      await topWire.locator('button.login-polaroid-card').first().click();
+      const sampleDialog = page.getByRole('dialog');
+      await expect(sampleDialog).toBeVisible();
+      await expect(sampleDialog).toContainText('Khung 1 / 6');
+      await expect(sampleDialog).toContainText(viMessages.auth.showcase.wireTop);
+      await expect(sampleDialog).toContainText(viMessages.auth.showcase.noPostLink);
+      await expect(sampleDialog.locator('a')).toHaveCount(0);
+      await page.keyboard.press('ArrowRight');
+      await expect(sampleDialog).toContainText('Khung 2 / 6');
+      await page.keyboard.press('Escape');
+      await expect(sampleDialog).toHaveCount(0);
+
+      // 2. Admin uploads 12 real frames (some with multiline caption > 240 & postUrl, some without postUrl) -> /login shows 6+6 static frames
       const adminContext = await browser.newContext();
       const adminPage = await adminContext.newPage();
-      const uploadedFrames = [
-        { title: `Polaroid Alpha ${suffix}`, caption: `Caption Alpha ${suffix}`, rgba: [219, 39, 119, 255] as const },
-        { title: `Polaroid Beta ${suffix}`, caption: `Caption Beta ${suffix}`, rgba: [15, 118, 110, 255] as const },
-        { title: `Polaroid Gamma ${suffix}`, caption: `Caption Gamma ${suffix}`, rgba: [124, 58, 237, 255] as const },
-        { title: `Polaroid Delta ${suffix}`, caption: `Caption Delta ${suffix}`, rgba: [29, 78, 216, 255] as const },
-        { title: `Polaroid Epsilon ${suffix}`, caption: `Caption Epsilon ${suffix}`, rgba: [180, 83, 9, 255] as const },
-      ];
+      const longMultilineTail = `Tail paragraph ${suffix} confirming full multiline post caption.`;
+      const longMultilineCaption = `${'BEAM Showcase recap line. '.repeat(14)}\n\n${longMultilineTail}`;
+      expect(longMultilineCaption.length).toBeGreaterThan(240);
+      const uploadedFrames = Array.from({ length: 12 }, (_, idx) => ({
+        title: `Polaroid ${idx + 1} ${suffix}`,
+        caption: idx === 0 ? longMultilineCaption : `Caption ${idx + 1} ${suffix}`,
+        postUrl: idx % 2 === 0 ? `https://facebook.com/beamclub.eiu/posts/frame-${idx + 1}-${suffix}` : null,
+        rgba: [
+          (40 + idx * 17) % 255,
+          (90 + idx * 23) % 255,
+          (140 + idx * 19) % 255,
+          255,
+        ] as const,
+      }));
       try {
         await signInAs(adminPage, adminStudentId, '/admin/branding');
-        for (const frame of uploadedFrames) {
+        for (const frame of uploadedFrames.slice(0, 2)) {
           const dataUrl = `data:image/png;base64,${createSolidPngBuffer(32, 32, frame.rgba).toString('base64')}`;
           const res = await adminPage.request.post('/api/v1/branding/gallery', {
-            data: { title: frame.title, caption: frame.caption, dataUrl },
+            data: { title: frame.title, caption: frame.caption, postUrl: frame.postUrl, dataUrl },
+          });
+          expect(res.status()).toBe(201);
+        }
+
+        // Verify sparse 2-frame split (1 top + 1 bottom) stays Polaroid-sized and never blows up to fill row width
+        await page.reload();
+        await expect(loginLeft.locator('.login-photo-wall-count')).toContainText('2 khung (1 trên + 1 dưới)');
+        await expect(
+          loginLeft.locator(`[aria-label="${viMessages.auth.showcase.wireTop}"] button.login-polaroid-card`),
+        ).toHaveCount(1);
+        await expect(
+          loginLeft.locator(`[aria-label="${viMessages.auth.showcase.wireBottom}"] button.login-polaroid-card`),
+        ).toHaveCount(1);
+        const sparseBounds = await page.evaluate(() => {
+          const wall = document.querySelector('.login-left')?.getBoundingClientRect();
+          const cards = Array.from(document.querySelectorAll('button.login-polaroid-card')).map((el) =>
+            el.getBoundingClientRect(),
+          );
+          return {
+            wall: wall ? { left: wall.left, right: wall.right, top: wall.top, bottom: wall.bottom } : null,
+            cards: cards.map((r) => ({
+              width: r.width,
+              height: r.height,
+              left: r.left,
+              right: r.right,
+              top: r.top,
+              bottom: r.bottom,
+            })),
+          };
+        });
+        expect(sparseBounds.wall).not.toBeNull();
+        expect(sparseBounds.cards).toHaveLength(2);
+        for (const rect of sparseBounds.cards) {
+          expect(rect.width).toBeLessThanOrEqual(230);
+          expect(rect.height).toBeLessThanOrEqual(250);
+          expect(rect.left).toBeGreaterThanOrEqual(sparseBounds.wall!.left - 4);
+          expect(rect.right).toBeLessThanOrEqual(sparseBounds.wall!.right + 4);
+          expect(rect.top).toBeGreaterThanOrEqual(sparseBounds.wall!.top);
+          expect(rect.bottom).toBeLessThanOrEqual(sparseBounds.wall!.bottom);
+        }
+
+        for (const frame of uploadedFrames.slice(2, 5)) {
+          const dataUrl = `data:image/png;base64,${createSolidPngBuffer(32, 32, frame.rgba).toString('base64')}`;
+          const res = await adminPage.request.post('/api/v1/branding/gallery', {
+            data: { title: frame.title, caption: frame.caption, postUrl: frame.postUrl, dataUrl },
+          });
+          expect(res.status()).toBe(201);
+        }
+
+        // Verify balanced 5-frame split (ceil(5/2)=3 top + floor(5/2)=2 bottom)
+        await page.reload();
+        await expect(loginLeft.locator('.login-photo-wall-count')).toContainText('5 khung (3 trên + 2 dưới)');
+        await expect(
+          loginLeft.locator(`[aria-label="${viMessages.auth.showcase.wireTop}"] button.login-polaroid-card`),
+        ).toHaveCount(3);
+        await expect(
+          loginLeft.locator(`[aria-label="${viMessages.auth.showcase.wireBottom}"] button.login-polaroid-card`),
+        ).toHaveCount(2);
+
+        for (const frame of uploadedFrames.slice(5)) {
+          const dataUrl = `data:image/png;base64,${createSolidPngBuffer(32, 32, frame.rgba).toString('base64')}`;
+          const res = await adminPage.request.post('/api/v1/branding/gallery', {
+            data: { title: frame.title, caption: frame.caption, postUrl: frame.postUrl, dataUrl },
           });
           expect(res.status()).toBe(201);
         }
@@ -873,56 +1025,112 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       });
 
       await page.reload();
-      await expect(loginLeft.locator('.login-photo-wall-count')).toContainText('5 khung ảnh');
+      await expect(loginLeft.locator('.login-photo-wall-count')).toContainText('12 khung (6 trên + 6 dưới)');
       await expect(loginLeft.locator('svg.login-polaroid-svg')).toHaveCount(0);
       await expect(loginLeft).not.toContainText(viMessages.auth.showcase.samples.kickoff.title);
 
-      const cards = loginLeft.locator('figure.login-polaroid-card');
-      await expect(cards).toHaveCount(5);
+      const topCards = loginLeft
+        .locator(`[aria-label="${viMessages.auth.showcase.wireTop}"] button.login-polaroid-card`);
+      const bottomCards = loginLeft
+        .locator(`[aria-label="${viMessages.auth.showcase.wireBottom}"] button.login-polaroid-card`);
+      await expect(topCards).toHaveCount(6);
+      await expect(bottomCards).toHaveCount(6);
+      await expect(loginLeft.locator('.login-polaroid-post-badge')).toHaveCount(6);
 
+      const cards = loginLeft.locator('button.login-polaroid-card');
       for (let idx = 0; idx < uploadedFrames.length; idx += 1) {
         const card = cards.nth(idx);
         await expect(card).toContainText(uploadedFrames[idx]!.title);
-        await expect(card).toContainText(uploadedFrames[idx]!.caption);
         await expectImageLoaded(card.locator('img.login-polaroid-img'));
       }
-      expect(imageResponses.length).toBeGreaterThanOrEqual(5);
+      expect(imageResponses.length).toBeGreaterThanOrEqual(12);
       for (const imgRes of imageResponses) {
         expect(imgRes.status).toBe(200);
       }
 
-      const track = loginLeft.locator('.login-photo-wall-track');
-      const overflowInfo = await track.evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      }));
-      expect(overflowInfo.scrollWidth).toBeGreaterThan(overflowInfo.clientWidth);
+      // Verify static wall: zero auto-drift after waiting 450ms
+      const firstBoxBefore = await cards.first().boundingBox();
+      await page.waitForTimeout(450);
+      const firstBoxAfter = await cards.first().boundingBox();
+      expect(firstBoxBefore).not.toBeNull();
+      expect(firstBoxAfter).not.toBeNull();
+      expect(Math.abs(firstBoxAfter!.x - firstBoxBefore!.x)).toBeLessThan(0.5);
 
-      // 3. Clicking Next arrow (>) pans the track smoothly
-      await loginLeft.locator('.login-photo-wall').hover();
-      const beforeArrowScroll = await track.evaluate((el) => el.scrollLeft);
-      await loginLeft.getByRole('button', { name: viMessages.auth.showcase.nextPhoto, exact: true }).click();
+      // 3. Click Frame 1 -> 2-column LoginPhotoLightbox (object-fit: contain, pre-line full caption, optional postUrl link)
+      await cards.first().click();
+      const lightbox = page.getByRole('dialog');
+      await expect(lightbox).toBeVisible();
+      await expect(lightbox).toHaveAttribute('aria-modal', 'true');
+      await expect(lightbox).toContainText('Khung 1 / 12');
+      await expect(lightbox).toContainText(viMessages.auth.showcase.wireTop);
+      await expect(lightbox).toContainText(uploadedFrames[0]!.title);
+      await expect(lightbox).toContainText(longMultilineTail);
+
+      await expectImageLoaded(lightbox.locator('img.login-lightbox-img'));
       await expect
-        .poll(async () => track.evaluate((el) => el.scrollLeft))
-        .toBeGreaterThan(beforeArrowScroll);
+        .poll(async () =>
+          lightbox.evaluate((dlg) => {
+            const rect = dlg.getBoundingClientRect();
+            const stage = dlg.querySelector('.login-lightbox-stage')?.getBoundingClientRect();
+            const panel = dlg.querySelector('.login-lightbox-panel')?.getBoundingClientRect();
+            const img = dlg.querySelector('img.login-lightbox-img');
+            const cap = dlg.querySelector('.login-lightbox-caption');
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            return {
+              portaledUnderBody: dlg.closest('.login-left') === null && document.body.contains(dlg),
+              widthOk: rect.width >= 1100,
+              heightOk: rect.height >= 540,
+              centerXOk: Math.abs(centerX - window.innerWidth / 2) <= 4,
+              centerYOk: Math.abs(centerY - window.innerHeight / 2) <= 4,
+              overflowX: document.documentElement.scrollWidth > window.innerWidth,
+              stageLeftOfPanel: Boolean(stage && panel && panel.left >= stage.right - 2),
+              objectFit: img ? getComputedStyle(img).objectFit : null,
+              whiteSpace: cap ? getComputedStyle(cap).whiteSpace : null,
+            };
+          }),
+        )
+        .toEqual({
+          portaledUnderBody: true,
+          widthOk: true,
+          heightOk: true,
+          centerXOk: true,
+          centerYOk: true,
+          overflowX: false,
+          stageLeftOfPanel: true,
+          objectFit: 'contain',
+          whiteSpace: 'pre-line',
+        });
 
-      // 4. Horizontal mouse pointer drag pans the track
-      await page.reload();
-      await expectImageLoaded(cards.first().locator('img.login-polaroid-img'));
-      const box = await track.boundingBox();
-      expect(box).not.toBeNull();
-      const startX = box!.x + box!.width * 0.75;
-      const startY = box!.y + box!.height * 0.5;
-      await page.mouse.move(startX, startY);
-      const beforeDragScroll = await track.evaluate((el) => el.scrollLeft);
-      await page.mouse.down();
-      await page.mouse.move(startX - 200, startY, { steps: 10 });
-      await page.mouse.up();
-      await expect
-        .poll(async () => track.evaluate((el) => el.scrollLeft))
-        .toBeGreaterThan(beforeDragScroll);
+      const postLink = lightbox.getByRole('link', { name: viMessages.auth.showcase.openPostLink, exact: true });
+      await expect(postLink).toBeVisible();
+      await expect(postLink).toHaveAttribute('href', uploadedFrames[0]!.postUrl!);
+      await expect(postLink).toHaveAttribute('target', '_blank');
+      await expect(postLink).toHaveAttribute('rel', 'noopener noreferrer');
 
-      // 5. Mobile 390x844 hides .login-left gallery completely and login form works normally
+      // Step to Frame 2 (no postUrl -> link hidden)
+      await lightbox.getByRole('button', { name: viMessages.auth.showcase.nextFrame, exact: true }).click();
+      await expect(lightbox).toContainText('Khung 2 / 12');
+      await expect(lightbox.locator('a')).toHaveCount(0);
+      await expect(lightbox).toContainText(viMessages.auth.showcase.noPostLink);
+
+      // Step to Frame 7 (bottom wire -> wireBottom label + postUrl visible)
+      for (let step = 0; step < 5; step += 1) {
+        await page.keyboard.press('ArrowRight');
+      }
+      await expect(lightbox).toContainText('Khung 7 / 12');
+      await expect(lightbox).toContainText(viMessages.auth.showcase.wireBottom);
+      await expect(lightbox.getByRole('link', { name: viMessages.auth.showcase.openPostLink, exact: true })).toHaveAttribute(
+        'href',
+        uploadedFrames[6]!.postUrl!,
+      );
+      await page.keyboard.press('ArrowLeft');
+      await expect(lightbox).toContainText('Khung 6 / 12');
+      await expect(lightbox).toContainText(viMessages.auth.showcase.wireTop);
+      await page.keyboard.press('Escape');
+      await expect(lightbox).toHaveCount(0);
+
+      // 4. Mobile 390x844 hides .login-left gallery completely, has zero horizontal overflow, and login works normally
       const mobileContext = await browser.newContext({
         viewport: { width: 390, height: 844 },
       });
@@ -931,6 +1139,9 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       try {
         await mobilePage.goto('/login');
         await expect(mobilePage.locator('.login-left')).not.toBeVisible();
+        expect(
+          await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        ).toBe(true);
         await expectLoginCollabFooter(mobilePage);
         await expect(mobilePage.getByLabel(viMessages.auth.studentIdLabel, { exact: true })).toBeVisible();
         await mobilePage.getByLabel(viMessages.auth.studentIdLabel, { exact: true }).fill(hrMemberStudentId);

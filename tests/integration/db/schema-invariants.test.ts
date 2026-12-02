@@ -12,6 +12,7 @@ import {
   comments,
   departments,
   loginAttempts,
+  loginGalleryItems,
   memberDepartments,
   permissionPresets,
   permissions,
@@ -112,7 +113,7 @@ describe('PostgreSQL schema & trigger invariants', () => {
     await pool?.end();
   });
 
-  it('has all 21 Drizzle domain tables synced with PostgreSQL', async () => {
+  it('has all 23 Drizzle domain tables synced with PostgreSQL', async () => {
     const db = createDb(pool);
     const tables = [
       profiles,
@@ -120,6 +121,7 @@ describe('PostgreSQL schema & trigger invariants', () => {
       loginAttempts,
       appSettings,
       clubAssets,
+      loginGalleryItems,
       departments,
       memberDepartments,
       permissions,
@@ -146,8 +148,8 @@ describe('PostgreSQL schema & trigger invariants', () => {
       }),
     );
 
-    expect(tableNames).toHaveLength(22);
-    expect(new Set(tableNames).size).toBe(22);
+    expect(tableNames).toHaveLength(23);
+    expect(new Set(tableNames).size).toBe(23);
   });
 
   it('enforces APPEND_ONLY_TABLE, STUDENT_ID_IMMUTABLE, LAST_ACTIVE_ADMIN, and unique/check constraints', async () => {
@@ -620,10 +622,11 @@ describe('PostgreSQL schema & trigger invariants', () => {
         `SELECT version FROM schema_migrations ORDER BY version ASC`,
       );
       const versions = migRes.rows.map((row) => row.version);
-      expect(versions.length).toBeGreaterThanOrEqual(9);
+      expect(versions.length).toBeGreaterThanOrEqual(10);
       expect(versions).toContain('0007_system_catalog_defaults');
       expect(versions).toContain('0008_calendar_tasks_leads_deliverables');
       expect(versions).toContain('0009_require_task_dates');
+      expect(versions).toContain('0010_login_gallery_post_details');
 
       const permCountRes = await client.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt FROM permissions`,
@@ -816,6 +819,83 @@ describe('PostgreSQL schema & trigger invariants', () => {
         [deptId],
       );
       expect(deptAfter.rows[0]?.lead_user_id).toBeNull();
+    });
+  });
+
+  it('enforces 0010_login_gallery_post_details constraints (post_url http/https 8..2048 & caption <= 2000)', async () => {
+    await withRollbackTransaction(pool, async (client) => {
+      const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const maxCaption = 'c'.repeat(2000);
+      const maxPostUrl = `https://eiu.edu.vn/${'p'.repeat(2048 - 19)}`;
+
+      await client.query(
+        `INSERT INTO login_gallery_items (title, caption, post_url, mime_type, data, order_index)
+         VALUES ('Valid 2000', $1, $2, 'image/png', $3, 990)`,
+        [maxCaption, maxPostUrl, validPng],
+      );
+      await client.query(
+        `INSERT INTO login_gallery_items (title, caption, post_url, mime_type, data, order_index)
+         VALUES ('Valid Min Url', NULL, 'http://a', 'image/png', $1, 991)`,
+        [validPng],
+      );
+
+      for (const [sp, sqlText, params] of [
+        [
+          'sp_lg_cap_2001',
+          `INSERT INTO login_gallery_items (title, caption, mime_type, data, order_index)
+           VALUES ('Too Long Cap', $1, 'image/png', $2, 992)`,
+          ['c'.repeat(2001), validPng],
+        ],
+        [
+          'sp_lg_url_empty',
+          `INSERT INTO login_gallery_items (title, post_url, mime_type, data, order_index)
+           VALUES ('Empty URL', '', 'image/png', $1, 992)`,
+          [validPng],
+        ],
+        [
+          'sp_lg_url_short',
+          `INSERT INTO login_gallery_items (title, post_url, mime_type, data, order_index)
+           VALUES ('Short URL', 'http://', 'image/png', $1, 992)`,
+          [validPng],
+        ],
+        [
+          'sp_lg_url_js',
+          `INSERT INTO login_gallery_items (title, post_url, mime_type, data, order_index)
+           VALUES ('JS URL', 'javascript:alert(1)', 'image/png', $1, 992)`,
+          [validPng],
+        ],
+        [
+          'sp_lg_url_data',
+          `INSERT INTO login_gallery_items (title, post_url, mime_type, data, order_index)
+           VALUES ('Data URL', 'data:text/html,hi', 'image/png', $1, 992)`,
+          [validPng],
+        ],
+        [
+          'sp_lg_url_space',
+          `INSERT INTO login_gallery_items (title, post_url, mime_type, data, order_index)
+           VALUES ('Space URL', 'https://bad url.com', 'image/png', $1, 992)`,
+          [validPng],
+        ],
+        [
+          'sp_lg_url_cntrl',
+          `INSERT INTO login_gallery_items (title, post_url, mime_type, data, order_index)
+           VALUES ('Cntrl URL', $1, 'image/png', $2, 992)`,
+          ['https://example.com/\n1', validPng],
+        ],
+        [
+          'sp_lg_url_long',
+          `INSERT INTO login_gallery_items (title, post_url, mime_type, data, order_index)
+           VALUES ('Long URL', $1, 'image/png', $2, 992)`,
+          [`${maxPostUrl}x`, validPng],
+        ],
+      ] as const) {
+        await expectPgError(
+          client,
+          sp,
+          () => client.query(sqlText, [...params]),
+          { code: '23514' },
+        );
+      }
     });
   });
 });
