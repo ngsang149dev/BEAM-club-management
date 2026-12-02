@@ -943,7 +943,52 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       }));
       try {
         await signInAs(adminPage, adminStudentId, '/admin/branding');
-        for (const frame of uploadedFrames.slice(0, 5)) {
+        for (const frame of uploadedFrames.slice(0, 2)) {
+          const dataUrl = `data:image/png;base64,${createSolidPngBuffer(32, 32, frame.rgba).toString('base64')}`;
+          const res = await adminPage.request.post('/api/v1/branding/gallery', {
+            data: { title: frame.title, caption: frame.caption, postUrl: frame.postUrl, dataUrl },
+          });
+          expect(res.status()).toBe(201);
+        }
+
+        // Verify sparse 2-frame split (1 top + 1 bottom) stays Polaroid-sized and never blows up to fill row width
+        await page.reload();
+        await expect(loginLeft.locator('.login-photo-wall-count')).toContainText('2 khung (1 trên + 1 dưới)');
+        await expect(
+          loginLeft.locator(`[aria-label="${viMessages.auth.showcase.wireTop}"] button.login-polaroid-card`),
+        ).toHaveCount(1);
+        await expect(
+          loginLeft.locator(`[aria-label="${viMessages.auth.showcase.wireBottom}"] button.login-polaroid-card`),
+        ).toHaveCount(1);
+        const sparseBounds = await page.evaluate(() => {
+          const wall = document.querySelector('.login-left')?.getBoundingClientRect();
+          const cards = Array.from(document.querySelectorAll('button.login-polaroid-card')).map((el) =>
+            el.getBoundingClientRect(),
+          );
+          return {
+            wall: wall ? { left: wall.left, right: wall.right, top: wall.top, bottom: wall.bottom } : null,
+            cards: cards.map((r) => ({
+              width: r.width,
+              height: r.height,
+              left: r.left,
+              right: r.right,
+              top: r.top,
+              bottom: r.bottom,
+            })),
+          };
+        });
+        expect(sparseBounds.wall).not.toBeNull();
+        expect(sparseBounds.cards).toHaveLength(2);
+        for (const rect of sparseBounds.cards) {
+          expect(rect.width).toBeLessThanOrEqual(230);
+          expect(rect.height).toBeLessThanOrEqual(250);
+          expect(rect.left).toBeGreaterThanOrEqual(sparseBounds.wall!.left - 4);
+          expect(rect.right).toBeLessThanOrEqual(sparseBounds.wall!.right + 4);
+          expect(rect.top).toBeGreaterThanOrEqual(sparseBounds.wall!.top);
+          expect(rect.bottom).toBeLessThanOrEqual(sparseBounds.wall!.bottom);
+        }
+
+        for (const frame of uploadedFrames.slice(2, 5)) {
           const dataUrl = `data:image/png;base64,${createSolidPngBuffer(32, 32, frame.rgba).toString('base64')}`;
           const res = await adminPage.request.post('/api/v1/branding/gallery', {
             data: { title: frame.title, caption: frame.caption, postUrl: frame.postUrl, dataUrl },

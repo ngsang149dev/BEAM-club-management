@@ -1453,8 +1453,10 @@ svg {
 
   .login-wire-grid {
     display: grid;
-    grid-template-columns: repeat(var(--wire-cols, 3), minmax(0, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(var(--wire-cols, 3), minmax(0, 210px));
+    justify-content: center;
+    align-items: start;
+    gap: clamp(10px, 1.2vw, 18px);
     padding: 10px 4px 4px;
   }
 
@@ -1462,7 +1464,9 @@ svg {
     position: relative;
     display: block;
     width: 100%;
+    max-width: 210px;
     min-width: 0;
+    justify-self: center;
     margin: 0;
     padding: 6px 6px 9px;
     border: 1.5px solid var(--ink);
