@@ -1,6 +1,7 @@
 'use client';
 
 import { createElement, useEffect, useId, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { isValidGalleryPostUrl } from '@/lib/media';
 
@@ -124,6 +125,17 @@ function useLightboxKeyboard(
   }, [isOpen, canStep, onClose, onStep]);
 }
 
+function useBodyScrollLock(isOpen: boolean): void {
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
+}
+
 function LightboxStage({
   frame,
   canStep,
@@ -213,13 +225,14 @@ export function LoginPhotoLightbox({
   const isOpen = currentIndex !== null && currentIndex >= 0 && currentIndex < frames.length;
   const canStep = frames.length > 1;
   useLightboxKeyboard(isOpen, canStep, onClose, onStep);
+  useBodyScrollLock(isOpen);
 
   if (!isOpen || currentIndex === null) return null;
   const frame = frames[currentIndex];
   if (!frame) return null;
   const splitAt = Math.ceil(frames.length / 2);
 
-  return (
+  const content = (
     <div
       className="login-lightbox-backdrop"
       role="presentation"
@@ -233,4 +246,6 @@ export function LoginPhotoLightbox({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

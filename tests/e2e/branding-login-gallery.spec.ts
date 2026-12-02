@@ -1021,21 +1021,41 @@ test.describe('Branding Console & Login Polaroid Gallery E2E (CR-07)', () => {
       await expect(lightbox).toContainText(uploadedFrames[0]!.title);
       await expect(lightbox).toContainText(longMultilineTail);
 
-      const lightboxStyle = await lightbox.evaluate((dlg) => {
-        const stage = dlg.querySelector('.login-lightbox-stage')?.getBoundingClientRect();
-        const panel = dlg.querySelector('.login-lightbox-panel')?.getBoundingClientRect();
-        const img = dlg.querySelector('img.login-lightbox-img');
-        const cap = dlg.querySelector('.login-lightbox-caption');
-        return {
-          stageLeftOfPanel: Boolean(stage && panel && panel.left >= stage.right - 2),
-          objectFit: img ? getComputedStyle(img).objectFit : null,
-          whiteSpace: cap ? getComputedStyle(cap).whiteSpace : null,
-        };
-      });
-      expect(lightboxStyle.stageLeftOfPanel).toBe(true);
-      expect(lightboxStyle.objectFit).toBe('contain');
-      expect(lightboxStyle.whiteSpace).toBe('pre-line');
       await expectImageLoaded(lightbox.locator('img.login-lightbox-img'));
+      await expect
+        .poll(async () =>
+          lightbox.evaluate((dlg) => {
+            const rect = dlg.getBoundingClientRect();
+            const stage = dlg.querySelector('.login-lightbox-stage')?.getBoundingClientRect();
+            const panel = dlg.querySelector('.login-lightbox-panel')?.getBoundingClientRect();
+            const img = dlg.querySelector('img.login-lightbox-img');
+            const cap = dlg.querySelector('.login-lightbox-caption');
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            return {
+              portaledUnderBody: dlg.closest('.login-left') === null && document.body.contains(dlg),
+              widthOk: rect.width >= 1100,
+              heightOk: rect.height >= 540,
+              centerXOk: Math.abs(centerX - window.innerWidth / 2) <= 4,
+              centerYOk: Math.abs(centerY - window.innerHeight / 2) <= 4,
+              overflowX: document.documentElement.scrollWidth > window.innerWidth,
+              stageLeftOfPanel: Boolean(stage && panel && panel.left >= stage.right - 2),
+              objectFit: img ? getComputedStyle(img).objectFit : null,
+              whiteSpace: cap ? getComputedStyle(cap).whiteSpace : null,
+            };
+          }),
+        )
+        .toEqual({
+          portaledUnderBody: true,
+          widthOk: true,
+          heightOk: true,
+          centerXOk: true,
+          centerYOk: true,
+          overflowX: false,
+          stageLeftOfPanel: true,
+          objectFit: 'contain',
+          whiteSpace: 'pre-line',
+        });
 
       const postLink = lightbox.getByRole('link', { name: viMessages.auth.showcase.openPostLink, exact: true });
       await expect(postLink).toBeVisible();
