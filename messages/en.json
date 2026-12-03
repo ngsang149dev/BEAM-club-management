@@ -811,6 +811,7 @@
     "emptySplitListHint": "Try selecting another day on the calendar or resetting filters.",
     "deadlineCalTitle": "Deadline Calendar",
     "deadlineCalHint": "Click a day to filter due tasks · Hover a task row to highlight its date span",
+    "deadlineCalHintMobile": "Tap a date cell to filter tasks due that day",
     "hoverHint": "Hover a task on the left to highlight its date span on the calendar.",
     "monthStatOverdue": "{count} overdue",
     "monthStatUrgent": "{count} urgent",

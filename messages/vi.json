@@ -811,6 +811,7 @@
     "emptySplitListHint": "Thử chọn ngày khác trên lịch hoặc đặt lại bộ lọc.",
     "deadlineCalTitle": "Lịch theo dõi Deadline",
     "deadlineCalHint": "Bấm ô ngày để lọc việc đến hạn · Rê chuột dòng việc để soi dải ngày",
+    "deadlineCalHintMobile": "Chạm ô ngày để lọc việc đến hạn",
     "hoverHint": "Rê chuột vào công việc bên trái để tô sáng khoảng ngày thực hiện trên lịch.",
     "monthStatOverdue": "{count} quá hạn",
     "monthStatUrgent": "{count} gấp",

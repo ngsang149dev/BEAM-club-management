@@ -773,11 +773,12 @@ svg {
   position: sticky;
   top: 0;
   z-index: 30;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   height: 54px;
-  padding: 0 14px;
+  padding: 0 12px;
   border-bottom: 1.5px solid var(--ink);
   background: var(--surface);
 }
@@ -785,15 +786,22 @@ svg {
 .app-top-bread {
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex: 1;
+  gap: 6px;
   min-width: 0;
   font-size: 12.5px;
   color: var(--ink-3);
+  white-space: nowrap;
 }
 
 .app-top-brand {
+  flex-shrink: 0;
   font-weight: 800;
   color: var(--pink-strong);
+}
+
+.app-top-crumb-mid {
+  display: none;
 }
 
 .app-top-bread b {
@@ -805,6 +813,7 @@ svg {
 }
 
 .app-top-right {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -824,6 +833,7 @@ svg {
   position: sticky;
   bottom: 0;
   z-index: 30;
+  flex-shrink: 0;
   display: flex;
   height: 60px;
   border-top: 1.5px solid var(--ink);
@@ -844,6 +854,24 @@ svg {
 .app-mtab.is-active {
   color: var(--pink-strong);
   font-weight: 700;
+}
+
+@media (min-width: 640px) {
+  .app-top {
+    gap: 10px;
+    padding: 0 14px;
+  }
+
+  .app-top-bread {
+    gap: 7px;
+  }
+
+  .app-top-crumb-mid {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+  }
 }
 
 @media (min-width: 768px) {
@@ -5335,32 +5363,41 @@ svg {
 /* ---------- CR-10 Full-height Shell, Horizontal Calendar, Deadline Alerts & Near-Fullscreen Task Modal ---------- */
 
 .app-shell.is-full-height {
-  height: 100dvh;
-  max-height: 100dvh;
-  overflow: hidden;
+  min-height: 100dvh;
 }
 
 .app-shell.is-full-height .app-main {
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
+  min-height: 100dvh;
 }
 
 .app-shell.is-full-height .app-scroll {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  padding: 10px 12px;
+  padding: 10px 10px 16px;
 }
 
 @media (min-width: 768px) {
+  .app-shell.is-full-height .app-scroll {
+    padding: 14px 18px;
+  }
+}
+
+@media (min-width: 1024px) {
   .app-shell.is-full-height {
     height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .app-shell.is-full-height .app-main {
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
   }
 
   .app-shell.is-full-height .app-scroll {
-    padding: 14px 18px;
+    min-height: 0;
+    overflow: hidden;
   }
 }
 
@@ -5450,6 +5487,27 @@ svg {
   border-radius: 12px;
   box-shadow: var(--shadow-pop);
   overflow: hidden;
+}
+
+.hcal-shell:not(.is-split) {
+  height: calc(100dvh - 134px);
+  min-height: 460px;
+}
+
+.hcal-shell.is-split {
+  flex: none;
+  overflow: visible;
+}
+
+@media (min-width: 1024px) {
+  .hcal-shell,
+  .hcal-shell.is-split,
+  .hcal-shell:not(.is-split) {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    overflow: hidden;
+  }
 }
 
 .hcal-toolbar {
@@ -6073,6 +6131,7 @@ svg {
   gap: 8px;
   padding: 9px 14px;
   border-bottom: 1.5px solid var(--ink);
+  border-radius: 10px 10px 0 0;
   background: var(--surface);
 }
 
@@ -6097,34 +6156,45 @@ svg {
 }
 
 .split-workspace-body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  padding: 12px;
+  padding: 10px;
   background: var(--paper);
-  overflow-y: auto;
-  overflow-x: hidden;
+  border-radius: 0 0 10px 10px;
+  overflow: visible;
 }
 
 @media (min-width: 1024px) {
   .split-workspace-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
     grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
     overflow: hidden;
   }
 }
 
 .split-pane {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  scroll-margin-top: 66px;
   border: 1.5px solid var(--ink);
   border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow-pop-xs);
   overflow: hidden;
+}
+
+@media (min-width: 1024px) {
+  .split-pane {
+    flex-shrink: 1;
+  }
 }
 
 .split-pane-head {
@@ -6269,9 +6339,17 @@ svg {
 }
 
 .split-list-scroll {
-  flex: 1;
-  min-height: 220px;
+  min-height: 148px;
+  max-height: 390px;
   overflow-y: auto;
+}
+
+@media (min-width: 1024px) {
+  .split-list-scroll {
+    flex: 1;
+    min-height: 220px;
+    max-height: none;
+  }
 }
 
 .split-task-list {
@@ -6507,6 +6585,14 @@ svg {
   color: var(--ink-3);
 }
 
+.dcal-hint-desktop {
+  display: none;
+}
+
+.dcal-hint-mobile {
+  display: block;
+}
+
 .dcal-month-bar {
   flex-shrink: 0;
   display: flex;
@@ -6557,7 +6643,7 @@ svg {
 
 .dcal-hover-banner {
   flex-shrink: 0;
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -6613,12 +6699,12 @@ svg {
 }
 
 .dcal-grid {
-  flex: 1;
-  min-height: 320px;
+  flex: none;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-auto-rows: minmax(58px, 1fr);
-  overflow-y: auto;
+  grid-auto-rows: minmax(48px, auto);
+  overflow: visible;
 }
 
 .dcal-cell {
@@ -6635,6 +6721,10 @@ svg {
   cursor: pointer;
   min-width: 0;
   transition: background-color 0.12s ease;
+}
+
+.dcal-cell:nth-child(7n) {
+  border-right: 0;
 }
 
 .dcal-cell:hover {
@@ -6752,6 +6842,124 @@ svg {
   padding: 6px 14px;
   font-size: 11px;
   color: var(--ink-3);
+}
+
+@media (min-width: 1024px) {
+  .dcal-hint-desktop {
+    display: block;
+  }
+
+  .dcal-hint-mobile {
+    display: none;
+  }
+
+  .dcal-hover-banner {
+    display: flex;
+  }
+
+  .dcal-grid {
+    flex: 1;
+    min-height: 320px;
+    overflow-y: auto;
+    grid-auto-rows: minmax(58px, 1fr);
+  }
+}
+
+@media (max-width: 639px) {
+  .split-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+    padding: 9px 10px;
+  }
+
+  .split-topbar-actions {
+    order: 1;
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .split-topbar-actions .hcal-view-switch {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1.45fr 1fr;
+  }
+
+  .split-topbar-actions .hcal-view-btn {
+    text-align: center;
+    padding: 6px 8px;
+  }
+
+  .split-hidden-note {
+    order: 2;
+    align-self: flex-start;
+    font-size: 10.5px;
+    padding: 2px 8px;
+  }
+
+  .split-pane-head {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .split-status-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .split-status-tab {
+    padding: 5px 4px;
+    font-size: 11px;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .split-filter-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .split-dept-select,
+  .split-urgency-select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .split-search-input {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .dcal-cell {
+    padding: 4px 3px;
+  }
+
+  .dcal-today-suffix {
+    display: none;
+  }
+
+  .dcal-day-num.is-today {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 999px;
+    font-size: 11px;
+  }
+
+  .dcal-cell-preview {
+    display: none;
+  }
+
+  .dcal-count-pill {
+    padding: 1px 4px;
+    font-size: 9.5px;
+  }
 }
 
 /* Tactile Toggle Cards (role="switch") */
