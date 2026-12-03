@@ -914,36 +914,70 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     await searchInput.fill('');
     await expect(page).not.toHaveURL(/dept=|q=/);
 
-    // Mobile 375x812 Timeline ngang toolbar hierarchy: ViewSwitch -> PrimaryActions -> (Year + Today) -> Month -> Zoom, uncrushed scroller, zero X-overflow
-    await page.setViewportSize({ width: 375, height: 812 });
-    const mobileTimelineCheck = await page.evaluate(() => {
-      const box = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
-      const viewSwitch = box('.hcal-toolbar-top .hcal-view-switch');
-      const actions = box('.hcal-toolbar-top .hcal-primary-actions');
-      const year = box('.hcal-stepper-year');
-      const today = box('.hcal-today-btn');
-      const month = box('.hcal-stepper-month');
-      const zoom = box('.hcal-toolbar-top .hcal-zoom-box');
-      const scrollerEl = box('#hcal-scroller');
-      return {
-        viewSwitchAboveActions: Boolean(viewSwitch && actions && actions.top >= viewSwitch.bottom - 2),
-        actionsAbovePeriod: Boolean(actions && year && year.top >= actions.bottom - 2),
-        yearAndTodaySameRow: Boolean(year && today && Math.abs(year.top - today.top) <= 6 && year.right <= today.left + 1),
-        monthBelowYearFullWidth: Boolean(viewSwitch && year && month && month.top >= year.bottom - 2 && month.width >= viewSwitch.width - 6),
-        zoomBelowMonthFullWidth: Boolean(viewSwitch && month && zoom && zoom.top >= month.bottom - 2 && zoom.width >= viewSwitch.width - 6),
-        scrollerHeightOk: Boolean(scrollerEl && scrollerEl.height >= 300),
-        overflowX: document.documentElement.scrollWidth > window.innerWidth,
-      };
-    });
-    expect(mobileTimelineCheck).toEqual({
-      viewSwitchAboveActions: true,
-      actionsAbovePeriod: true,
-      yearAndTodaySameRow: true,
-      monthBelowYearFullWidth: true,
-      zoomBelowMonthFullWidth: true,
-      scrollerHeightOk: true,
-      overflowX: false,
-    });
+    // Mobile 375x812 & 440x956 Timeline ngang toolbar hierarchy: all controls stay inside .hcal-shell (zero right-edge clipping), ordered cleanly, zero X-overflow
+    for (const vp of [
+      { width: 375, height: 812 },
+      { width: 440, height: 956 },
+    ]) {
+      await page.setViewportSize(vp);
+      const mobileTimelineCheck = await page.evaluate(() => {
+        const shell = document.querySelector('.hcal-shell')?.getBoundingClientRect();
+        const toolbar = document.querySelector('.hcal-toolbar');
+        const box = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
+        const viewSwitch = box('.hcal-toolbar-top .hcal-view-switch');
+        const viewBtns = Array.from(document.querySelectorAll('.hcal-toolbar-top .hcal-view-btn')).map((el) =>
+          el.getBoundingClientRect(),
+        );
+        const actions = box('.hcal-toolbar-top .hcal-primary-actions');
+        const year = box('.hcal-stepper-year');
+        const today = box('.hcal-today-btn');
+        const month = box('.hcal-stepper-month');
+        const zoom = box('.hcal-toolbar-top .hcal-zoom-box');
+        const scrollerEl = box('#hcal-scroller');
+        const requiredBoxes = [
+          viewSwitch,
+          ...viewBtns,
+          actions,
+          box('.hcal-trash-btn'),
+          box('.hcal-primary-actions .ui-btn.primary'),
+          year,
+          today,
+          month,
+          box('.hcal-stepper-month .hcal-nav-btn:last-child'),
+          zoom,
+          box('.hcal-zoom-label:last-child'),
+          box('.hcal-dept-select'),
+          box('.hcal-search-input'),
+        ];
+        const allControlsInsideShell = Boolean(
+          shell &&
+            viewBtns.length === 2 &&
+            requiredBoxes.every((r) => Boolean(r && r.width > 0 && r.left >= shell.left - 1 && r.right <= shell.right + 1)),
+        );
+        return {
+          toolbarNoOverflow: Boolean(toolbar && toolbar.scrollWidth <= toolbar.clientWidth + 1),
+          allControlsInsideShell,
+          viewSwitchAboveActions: Boolean(viewSwitch && actions && actions.top >= viewSwitch.bottom - 2),
+          actionsAbovePeriod: Boolean(actions && year && year.top >= actions.bottom - 2),
+          yearAndTodaySameRow: Boolean(year && today && Math.abs(year.top - today.top) <= 6 && year.right <= today.left + 1),
+          monthBelowYearFullWidth: Boolean(viewSwitch && year && month && month.top >= year.bottom - 2 && month.width >= viewSwitch.width - 6),
+          zoomBelowMonthFullWidth: Boolean(viewSwitch && month && zoom && zoom.top >= month.bottom - 2 && zoom.width >= viewSwitch.width - 6),
+          scrollerHeightOk: Boolean(scrollerEl && scrollerEl.height >= 300),
+          overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      });
+      expect(mobileTimelineCheck, `viewport ${vp.width}x${vp.height}`).toEqual({
+        toolbarNoOverflow: true,
+        allControlsInsideShell: true,
+        viewSwitchAboveActions: true,
+        actionsAbovePeriod: true,
+        yearAndTodaySameRow: true,
+        monthBelowYearFullWidth: true,
+        zoomBelowMonthFullWidth: true,
+        scrollerHeightOk: true,
+        overflowX: false,
+      });
+    }
     await page.setViewportSize({ width: 1280, height: 720 });
 
     // Switch back from Timeline ngang -> Split View

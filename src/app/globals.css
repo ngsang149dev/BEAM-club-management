@@ -5512,14 +5512,19 @@ svg {
 
 .hcal-toolbar {
   flex-shrink: 0;
+  width: 100%;
+  min-width: 0;
   padding: 10px 14px;
   border-bottom: 1.5px solid var(--ink);
   background: var(--surface);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
 }
 
 .hcal-toolbar-top {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -5660,6 +5665,8 @@ svg {
 }
 
 .hcal-filter-row {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -5736,6 +5743,8 @@ svg {
   }
 
   .hcal-toolbar-top {
+    width: 100%;
+    min-width: 0;
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
@@ -5748,11 +5757,16 @@ svg {
   .hcal-toolbar-top .hcal-view-switch {
     order: 1;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     display: grid;
-    grid-template-columns: 1.45fr 1fr;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   }
 
   .hcal-toolbar-top .hcal-view-btn {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     text-align: center;
     padding: 6px 8px;
   }
@@ -5760,6 +5774,8 @@ svg {
   .hcal-toolbar-top .hcal-primary-actions {
     order: 2;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     justify-content: flex-end;
     gap: 6px;
     padding-bottom: 8px;
@@ -5773,10 +5789,12 @@ svg {
   .hcal-toolbar-top .hcal-period-group {
     order: 3;
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     gap: 8px;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .hcal-stepper-year {
@@ -5788,6 +5806,9 @@ svg {
     grid-column: 2;
     grid-row: 1;
     justify-self: end;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 11px;
   }
 
   .hcal-stepper-month {
@@ -5796,6 +5817,8 @@ svg {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .hcal-stepper-month .hcal-month-select {
@@ -5806,18 +5829,26 @@ svg {
   .hcal-toolbar-top .hcal-zoom-box {
     order: 4;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 5px 10px 4px;
   }
 
   .hcal-filter-row {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
   .hcal-filter-pills {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
-    max-width: 100%;
     padding-bottom: 2px;
     scrollbar-width: none;
   }
@@ -5828,6 +5859,8 @@ svg {
 
   .hcal-filter-inputs {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     margin-left: 0;
   }
 
@@ -6997,11 +7030,16 @@ svg {
 
   .split-topbar-actions .hcal-view-switch {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     display: grid;
-    grid-template-columns: 1.45fr 1fr;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   }
 
   .split-topbar-actions .hcal-view-btn {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     text-align: center;
     padding: 6px 8px;
   }
