@@ -71,12 +71,12 @@ function CalendarPeriodControls({
 
   return (
     <div className="hcal-period-group">
-      <div className="hcal-stepper">
+      <div className="hcal-stepper hcal-stepper-year">
         <button type="button" className="hcal-nav-btn" aria-label={t('prevYear')} onClick={() => onYearChange(year - 1)}>◀</button>
         <span className="hcal-year-label mono">{year}</span>
         <button type="button" className="hcal-nav-btn" aria-label={t('nextYear')} onClick={() => onYearChange(year + 1)}>▶</button>
       </div>
-      <div className="hcal-stepper">
+      <div className="hcal-stepper hcal-stepper-month">
         <button
           type="button"
           className="hcal-nav-btn"
@@ -108,7 +108,7 @@ function CalendarPeriodControls({
           ▶
         </button>
       </div>
-      <button type="button" className="ui-btn secondary is-sm" onClick={onCenterToday}>
+      <button type="button" className="ui-btn secondary is-sm hcal-today-btn" onClick={onCenterToday}>
         {t('today')}
       </button>
     </div>
@@ -252,11 +252,13 @@ export function CalendarToolbar(props: CalendarToolbarProps) {
             onZoomSliderChange={props.onZoomSliderChange}
             onZoomPreset={props.onZoomPreset}
           />
-          <CalendarWorkspaceActions
-            showTrashButton={props.showTrashButton}
-            onOpenTrash={props.onOpenTrash}
-            onOpenCreate={props.onOpenCreate}
-          />
+          <div className="hcal-primary-actions">
+            <CalendarWorkspaceActions
+              showTrashButton={props.showTrashButton}
+              onOpenTrash={props.onOpenTrash}
+              onOpenCreate={props.onOpenCreate}
+            />
+          </div>
         </div>
       </div>
       <CalendarFilterRow

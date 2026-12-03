@@ -5490,7 +5490,7 @@ svg {
 }
 
 .hcal-shell:not(.is-split) {
-  height: calc(100dvh - 134px);
+  height: auto;
   min-height: 460px;
 }
 
@@ -5533,6 +5533,16 @@ svg {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.hcal-primary-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hcal-primary-actions:empty {
+  display: none;
 }
 
 .hcal-stepper {
@@ -5719,7 +5729,103 @@ svg {
   box-shadow: none;
 }
 
-@media (max-width: 560px) {
+@media (max-width: 639px) {
+  .hcal-toolbar {
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .hcal-toolbar-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .hcal-toolbar-actions {
+    display: contents;
+  }
+
+  .hcal-toolbar-top .hcal-view-switch {
+    order: 1;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1.45fr 1fr;
+  }
+
+  .hcal-toolbar-top .hcal-view-btn {
+    text-align: center;
+    padding: 6px 8px;
+  }
+
+  .hcal-toolbar-top .hcal-primary-actions {
+    order: 2;
+    width: 100%;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line-2);
+  }
+
+  .hcal-toolbar-top .hcal-primary-actions:empty {
+    display: none;
+  }
+
+  .hcal-toolbar-top .hcal-period-group {
+    order: 3;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .hcal-stepper-year {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .hcal-today-btn {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .hcal-stepper-month {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    width: 100%;
+  }
+
+  .hcal-stepper-month .hcal-month-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .hcal-toolbar-top .hcal-zoom-box {
+    order: 4;
+    width: 100%;
+  }
+
+  .hcal-filter-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .hcal-filter-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .hcal-filter-pills::-webkit-scrollbar {
+    display: none;
+  }
+
   .hcal-filter-inputs {
     width: 100%;
     margin-left: 0;
@@ -5758,10 +5864,18 @@ svg {
 .hcal-scroller {
   flex: 1;
   min-height: 0;
+  height: clamp(320px, 56dvh, 520px);
   overflow: auto;
   position: relative;
   cursor: grab;
   scrollbar-width: thin;
+}
+
+@media (min-width: 1024px) {
+  .hcal-scroller {
+    height: auto;
+    min-height: 0;
+  }
 }
 
 .hcal-scroller.is-panning {
