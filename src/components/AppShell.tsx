@@ -140,7 +140,12 @@ function AppTopBar(props: {
       </button>
       <div className="app-top-bread">
         <span className="app-top-brand">{tApp('name')}</span>
-        {props.breadcrumb ? <><span aria-hidden="true">/</span><span>{props.breadcrumb}</span></> : null}
+        {props.breadcrumb ? (
+          <span className="app-top-crumb-mid">
+            <span aria-hidden="true">/</span>
+            <span>{props.breadcrumb}</span>
+          </span>
+        ) : null}
         {props.title ? <><span aria-hidden="true">/</span><b>{props.title}</b></> : null}
       </div>
       <div className="app-top-right">

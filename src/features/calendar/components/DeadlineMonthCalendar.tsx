@@ -124,7 +124,8 @@ function DeadlineDayCell({
     >
       <span className="dcal-cell-head">
         <span className={`dcal-day-num${cell.isToday ? ' is-today' : ''}`}>
-          {cell.dayNumber}{cell.isToday ? ` · ${t('todayShort')}` : ''}
+          {cell.dayNumber}
+          {cell.isToday ? <span className="dcal-today-suffix">{` · ${t('todayShort')}`}</span> : null}
         </span>
         {isHoveredDue ? <span className="dcal-due-target">{t('dueHereBadge')}</span> : null}
       </span>
@@ -190,7 +191,8 @@ export function DeadlineMonthCalendar(props: DeadlineMonthCalendarProps) {
       <div className="dcal-header">
         <div>
           <h2 className="dcal-title">{t('deadlineCalTitle')}</h2>
-          <p className="dcal-hint">{t('deadlineCalHint')}</p>
+          <p className="dcal-hint dcal-hint-desktop">{t('deadlineCalHint')}</p>
+          <p className="dcal-hint dcal-hint-mobile">{t('deadlineCalHintMobile')}</p>
         </div>
         <button type="button" className="ui-btn secondary is-sm" onClick={props.onJumpToday}>{t('today')}</button>
       </div>

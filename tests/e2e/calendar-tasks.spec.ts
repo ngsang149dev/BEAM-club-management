@@ -681,18 +681,62 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
       await memberCtx.close();
     }
 
-    // 9. Mobile 375x812 Split View stacks vertically with zero horizontal overflow
+    // 9. Mobile 375x812 Split View stacks vertically, preserves unclipped 54px header, scrollable task pane (even when empty), and full 42-cell month calendar + legend with zero horizontal overflow
     await page.setViewportSize({ width: 375, height: 812 });
     const mobileSplitCheck = await page.evaluate(() => {
+      const top = document.querySelector('.app-top')?.getBoundingClientRect();
       const list = document.querySelector('.split-list-pane')?.getBoundingClientRect();
+      const listScroll = document.querySelector('.split-list-scroll')?.getBoundingClientRect();
       const cal = document.querySelector('.dcal-pane')?.getBoundingClientRect();
+      const weekdays = document.querySelector('.dcal-weekdays')?.getBoundingClientRect();
+      const cells = Array.from(document.querySelectorAll('.dcal-cell')).map((el) =>
+        el.getBoundingClientRect(),
+      );
+      const firstCell = cells[0];
+      const lastCell = cells[cells.length - 1];
+      const foot = document.querySelector('.dcal-foot')?.getBoundingClientRect();
       return {
+        topHeightOk: Boolean(top && top.height >= 52 && top.top >= -1),
+        listScrollHeightOk: Boolean(listScroll && listScroll.height >= 140),
         stacked: Boolean(list && cal && cal.top >= list.bottom - 2),
+        cellCount: cells.length,
+        firstCellUnclipped: Boolean(weekdays && firstCell && firstCell.top >= weekdays.bottom - 2 && firstCell.height >= 44),
+        lastCellUnclipped: Boolean(cal && lastCell && lastCell.bottom <= cal.bottom + 2 && lastCell.height >= 44),
+        footUnclipped: Boolean(cal && foot && foot.height > 0 && foot.bottom <= cal.bottom + 2),
         overflowX: document.documentElement.scrollWidth > window.innerWidth,
       };
     });
-    expect(mobileSplitCheck.stacked).toBe(true);
-    expect(mobileSplitCheck.overflowX).toBe(false);
+    expect(mobileSplitCheck).toEqual({
+      topHeightOk: true,
+      listScrollHeightOk: true,
+      stacked: true,
+      cellCount: 42,
+      firstCellUnclipped: true,
+      lastCellUnclipped: true,
+      footUnclipped: true,
+      overflowX: false,
+    });
+    await expect(page.locator('.app-top-crumb-mid')).not.toBeVisible();
+    await expect(calPane.locator('.dcal-hover-banner')).not.toBeVisible();
+    await expect(calPane.locator('.dcal-cell-preview').first()).not.toBeVisible();
+
+    // Selecting an empty calendar day on mobile still keeps list empty-state visible (>= 140px) and calendar unclipped
+    const emptyMobileCell = calPane.locator('.dcal-cell:not(:has(.dcal-badges))').first();
+    await emptyMobileCell.click();
+    await expect(listPane.locator('.split-date-chip-bar')).toBeVisible();
+    await expect(listPane.locator('.split-empty-state')).toBeVisible();
+    const emptyMobileMetrics = await page.evaluate(() => {
+      const listScroll = document.querySelector('.split-list-scroll')?.getBoundingClientRect();
+      const cal = document.querySelector('.dcal-pane')?.getBoundingClientRect();
+      const lastCell = Array.from(document.querySelectorAll('.dcal-cell')).at(-1)?.getBoundingClientRect();
+      return {
+        listScrollHeightOk: Boolean(listScroll && listScroll.height >= 140),
+        lastCellUnclipped: Boolean(cal && lastCell && lastCell.bottom <= cal.bottom + 2 && lastCell.height >= 44),
+      };
+    });
+    expect(emptyMobileMetrics).toEqual({ listScrollHeightOk: true, lastCellUnclipped: true });
+    await listPane.locator('.split-date-chip-bar button').click();
+    await expect(listPane.locator('.split-date-chip-bar')).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 720 });
 
     // 10. Toggle to "Timeline ngang" (?view=timeline) & verify full CR-10 horizontal timeline controls
@@ -869,6 +913,72 @@ test.describe('CR-10 Calendar Task Workspace, Deadline Alerts & Near-Fullscreen 
     await deptFilter.selectOption('');
     await searchInput.fill('');
     await expect(page).not.toHaveURL(/dept=|q=/);
+
+    // Mobile 375x812 & 440x956 Timeline ngang toolbar hierarchy: all controls stay inside .hcal-shell (zero right-edge clipping), ordered cleanly, zero X-overflow
+    for (const vp of [
+      { width: 375, height: 812 },
+      { width: 440, height: 956 },
+    ]) {
+      await page.setViewportSize(vp);
+      const mobileTimelineCheck = await page.evaluate(() => {
+        const shell = document.querySelector('.hcal-shell')?.getBoundingClientRect();
+        const toolbar = document.querySelector('.hcal-toolbar');
+        const box = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
+        const viewSwitch = box('.hcal-toolbar-top .hcal-view-switch');
+        const viewBtns = Array.from(document.querySelectorAll('.hcal-toolbar-top .hcal-view-btn')).map((el) =>
+          el.getBoundingClientRect(),
+        );
+        const actions = box('.hcal-toolbar-top .hcal-primary-actions');
+        const year = box('.hcal-stepper-year');
+        const today = box('.hcal-today-btn');
+        const month = box('.hcal-stepper-month');
+        const zoom = box('.hcal-toolbar-top .hcal-zoom-box');
+        const scrollerEl = box('#hcal-scroller');
+        const requiredBoxes = [
+          viewSwitch,
+          ...viewBtns,
+          actions,
+          box('.hcal-trash-btn'),
+          box('.hcal-primary-actions .ui-btn.primary'),
+          year,
+          today,
+          month,
+          box('.hcal-stepper-month .hcal-nav-btn:last-child'),
+          zoom,
+          box('.hcal-zoom-label:last-child'),
+          box('.hcal-dept-select'),
+          box('.hcal-search-input'),
+        ];
+        const allControlsInsideShell = Boolean(
+          shell &&
+            viewBtns.length === 2 &&
+            requiredBoxes.every((r) => Boolean(r && r.width > 0 && r.left >= shell.left - 1 && r.right <= shell.right + 1)),
+        );
+        return {
+          toolbarNoOverflow: Boolean(toolbar && toolbar.scrollWidth <= toolbar.clientWidth + 1),
+          allControlsInsideShell,
+          viewSwitchAboveActions: Boolean(viewSwitch && actions && actions.top >= viewSwitch.bottom - 2),
+          actionsAbovePeriod: Boolean(actions && year && year.top >= actions.bottom - 2),
+          yearAndTodaySameRow: Boolean(year && today && Math.abs(year.top - today.top) <= 6 && year.right <= today.left + 1),
+          monthBelowYearFullWidth: Boolean(viewSwitch && year && month && month.top >= year.bottom - 2 && month.width >= viewSwitch.width - 6),
+          zoomBelowMonthFullWidth: Boolean(viewSwitch && month && zoom && zoom.top >= month.bottom - 2 && zoom.width >= viewSwitch.width - 6),
+          scrollerHeightOk: Boolean(scrollerEl && scrollerEl.height >= 300),
+          overflowX: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      });
+      expect(mobileTimelineCheck, `viewport ${vp.width}x${vp.height}`).toEqual({
+        toolbarNoOverflow: true,
+        allControlsInsideShell: true,
+        viewSwitchAboveActions: true,
+        actionsAbovePeriod: true,
+        yearAndTodaySameRow: true,
+        monthBelowYearFullWidth: true,
+        zoomBelowMonthFullWidth: true,
+        scrollerHeightOk: true,
+        overflowX: false,
+      });
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
 
     // Switch back from Timeline ngang -> Split View
     await page.getByRole('tab', { name: viMessages.calendar.viewSplit, exact: true }).click();

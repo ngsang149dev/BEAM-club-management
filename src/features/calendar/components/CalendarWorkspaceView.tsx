@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ErrorState } from '@/components/ErrorState';
 import { CreateTaskModal } from '@/features/tasks/components/CreateTaskModal';
@@ -129,6 +129,11 @@ function TimelineBodyContent({ data }: { readonly data: ReturnType<typeof useCal
   );
 }
 
+function scrollSplitListIntoViewOnMobile(container: HTMLElement | null): void {
+  if (typeof window === 'undefined' || window.innerWidth >= 1024) return;
+  container?.querySelector('.split-list-pane')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function SplitModeSection({
   data,
   onOpenCreate,
@@ -139,6 +144,7 @@ function SplitModeSection({
   readonly onOpenTrash: () => void;
 }) {
   const tCommon = useTranslations('common');
+  const splitBodyRef = useRef<HTMLDivElement>(null);
   const [statusTab, setStatusTab] = useState<SplitTaskStatusTab>('all');
   const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null);
   const [calMonth, setCalMonth] = useState(() => ({ year: data.currentVnYear, monthIndex: data.currentVnMonthIndex }));
@@ -151,6 +157,12 @@ function SplitModeSection({
     return { year: prev.year, monthIndex: next };
   });
 
+  const handleToggleDate = (iso: string) => {
+    const isSelecting = state.selectedDate !== iso;
+    toggleSelectedDate(iso);
+    if (isSelecting) scrollSplitListIntoViewOnMobile(splitBodyRef.current);
+  };
+
   return (
     <>
       <CalendarSplitTopBar view={state.view} showTrashButton onViewChange={setView} onOpenCreate={onOpenCreate} onOpenTrash={onOpenTrash} />
@@ -159,9 +171,9 @@ function SplitModeSection({
       ) : tasksQuery.isError ? (
         <CalendarErrorBody error={tasksQuery.error} onRetry={() => void tasksQuery.refetch()} />
       ) : (
-        <div className="split-workspace-body">
+        <div ref={splitBodyRef} className="split-workspace-body">
           <ClubTaskListPane tasks={data.allTasks} departments={departments} todayIso={todayIso} statusTab={statusTab} departmentId={state.departmentId} deadlineFilter={state.deadlineFilter} q={state.q} selectedDate={state.selectedDate} hoveredTaskId={hoveredTaskId} onStatusTabChange={setStatusTab} onDepartmentChange={setDepartmentId} onDeadlineFilterChange={setDeadlineFilter} onSearchChange={setSearchQuery} onClearDate={() => setSelectedDate(null)} onResetFilters={() => { setStatusTab('all'); resetFilters(); }} onHoverTask={setHoveredTaskId} onOpenTask={openTaskModal} />
-          <DeadlineMonthCalendar tasks={data.allTasks} year={calMonth.year} monthIndex={calMonth.monthIndex} todayIso={todayIso} selectedDate={state.selectedDate} hoveredTaskId={hoveredTaskId} onStepMonth={stepMonth} onJumpToday={() => setCalMonth({ year: data.currentVnYear, monthIndex: data.currentVnMonthIndex })} onToggleDate={toggleSelectedDate} />
+          <DeadlineMonthCalendar tasks={data.allTasks} year={calMonth.year} monthIndex={calMonth.monthIndex} todayIso={todayIso} selectedDate={state.selectedDate} hoveredTaskId={hoveredTaskId} onStepMonth={stepMonth} onJumpToday={() => setCalMonth({ year: data.currentVnYear, monthIndex: data.currentVnMonthIndex })} onToggleDate={handleToggleDate} />
         </div>
       )}
     </>

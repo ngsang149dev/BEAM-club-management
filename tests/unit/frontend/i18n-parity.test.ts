@@ -428,6 +428,7 @@ describe('i18n message dictionaries (vi/en)', () => {
       'calendar.clubVisibleCount',
       'calendar.deadlineCalTitle',
       'calendar.deadlineCalHint',
+      'calendar.deadlineCalHintMobile',
       'calendar.hoverHint',
       'calendar.selectedDateChip',
       'calendar.clearDateFilter',
